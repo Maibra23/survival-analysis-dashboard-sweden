@@ -33,6 +33,9 @@ DATA_SIMULATED_DIR = PROJECT_ROOT / "data" / "simulated"
 # Migration CSV path (from Task 1.2)
 SCB_MIGRATION_CSV = DATA_RAW_DIR / "scb_migration_marital.csv"
 
+# Time conversion constant
+DAYS_PER_MONTH: float = 30.44
+
 
 class TrueParameters(TypedDict):
     """Type definition for true parameter storage."""
@@ -107,8 +110,10 @@ def load_emigration_rates() -> tuple[float, float]:
                 f"aktenskap={aktenskap_prop:.3f}, samboskap={samboskap_prop:.3f}"
             )
             return aktenskap_prop, samboskap_prop
-        except Exception as e:
-            logger.warning(f"Failed to load SCB migration data: {e}. Using defaults.")
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, OSError) as e:
+            logger.warning("Could not parse SCB migration CSV: %s. Using defaults.", e)
+        except KeyError as e:
+            logger.warning("Expected column missing in SCB CSV: %s. Using defaults.", e)
 
     # Fallback defaults (SCB BE0101 sourced)
     # Swedish emigration rate for married persons: ~0.3% per year
@@ -352,7 +357,7 @@ def simulate_romantic(n: int = 5000, seed: int = 42) -> pd.DataFrame:
             )
 
         start_date = base_date + timedelta(days=int(rng.integers(0, 3650)))
-        end_date = start_date + timedelta(days=int(duration * 30.44))
+        end_date = start_date + timedelta(days=int(duration * DAYS_PER_MONTH))
 
         records.append(
             {
@@ -411,7 +416,7 @@ def simulate_romantic(n: int = 5000, seed: int = 42) -> pd.DataFrame:
             )
 
         start_date = base_date + timedelta(days=int(rng.integers(0, 3650)))
-        end_date = start_date + timedelta(days=int(duration * 30.44))
+        end_date = start_date + timedelta(days=int(duration * DAYS_PER_MONTH))
 
         records.append(
             {
@@ -457,12 +462,11 @@ def _generate_conditional_covariates_workplace(
         "bygg",
     ]
 
+    # Vectorized industry assignment
+    public_mask = sector == "offentlig"
     industry = np.empty(n, dtype=object)
-    for i in range(n):
-        if sector[i] == "offentlig":
-            industry[i] = rng.choice(public_industries)
-        else:
-            industry[i] = rng.choice(private_industries)
+    industry[public_mask] = rng.choice(public_industries, size=public_mask.sum())
+    industry[~public_mask] = rng.choice(private_industries, size=(~public_mask).sum())
 
     # Education level
     education_probs = [0.12, 0.42, 0.22, 0.24]
@@ -615,7 +619,7 @@ def simulate_workplace(n: int = 5000, seed: int = 42) -> pd.DataFrame:
             )
 
         start_date = base_date + timedelta(days=int(rng.integers(0, 3650)))
-        end_date = start_date + timedelta(days=int(duration * 30.44))
+        end_date = start_date + timedelta(days=int(duration * DAYS_PER_MONTH))
 
         records.append(
             {
@@ -715,7 +719,7 @@ def simulate_friendships(n: int = 3000, seed: int = 42) -> pd.DataFrame:
             )
 
         start_date = base_date + timedelta(days=int(rng.integers(0, 3650)))
-        end_date = start_date + timedelta(days=int(duration * 30.44))
+        end_date = start_date + timedelta(days=int(duration * DAYS_PER_MONTH))
 
         records.append(
             {
@@ -738,6 +742,7 @@ def simulate_friendships(n: int = 3000, seed: int = 42) -> pd.DataFrame:
 
 def save_true_parameters() -> None:
     """Save true log-HR parameters to config file (F1 fix)."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     config_path = CONFIG_DIR / "true_parameters.json"
     with open(config_path, "w") as f:
         json.dump(TRUE_PARAMS, f, indent=2)
