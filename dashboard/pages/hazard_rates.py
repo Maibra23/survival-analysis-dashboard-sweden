@@ -1,0 +1,1 @@
+"""Riskfunktioner — Hazard rate visualization."""

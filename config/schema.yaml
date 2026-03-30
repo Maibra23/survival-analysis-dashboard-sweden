@@ -1,0 +1,121 @@
+# Schema definition for survival analysis datasets
+# All domains share common fields; domain-specific covariates listed below
+
+common_fields:
+  subject_id:
+    type: string
+    description: Unique identifier for each subject/relationship
+  relationship_type:
+    type: categorical
+    values:
+      - romantisk_aktenskap
+      - romantisk_samboskap
+      - arbetsplats
+      - vanskap
+    description: Type of relationship being analyzed
+  start_date:
+    type: date
+    description: Start date of the relationship or observation period
+  end_date:
+    type: date
+    description: End date of the relationship or observation period
+  event_observed:
+    type: integer
+    values: [0, 1]
+    description: Whether the event of interest was observed (1) or censored (0)
+  event_type:
+    type: string
+    description: Specific type of event (e.g., skilsmassa, egen_uppsagning)
+  duration_months:
+    type: float
+    description: Duration of the relationship in months
+
+domain_covariates:
+  romantisk:
+    applies_to:
+      - romantisk_aktenskap
+      - romantisk_samboskap
+    fields:
+      age_at_marriage:
+        type: float
+        description: Age at start of relationship
+      education_level:
+        type: categorical
+        values: [grundskola, gymnasium, hogskola_kort, hogskola_lang]
+        description: Highest education level (SUN2000 classification)
+      income_ratio:
+        type: float
+        range: [0.3, 1.0]
+        description: Income ratio between partners
+      has_children:
+        type: integer
+        values: [0, 1]
+        description: Whether the couple has children
+      same_sex_couple:
+        type: integer
+        values: [0, 1]
+        description: Whether it is a same-sex couple
+      foreign_born_either:
+        type: integer
+        values: [0, 1]
+        description: Whether either partner is foreign-born
+      region_type:
+        type: categorical
+        values: [storstadsomrade, storre_stad, ovriga]
+        description: Type of municipality
+      marriage_order:
+        type: integer
+        values: [1, 2, 3]
+        description: Order of marriage (aktenskap only)
+
+  arbetsplats:
+    applies_to:
+      - arbetsplats
+    fields:
+      sector:
+        type: categorical
+        values: [offentlig, privat]
+        description: Employment sector
+      industry_sector_sni:
+        type: categorical
+        values: [tillverkning, handel, it_telekom, vard_omsorg, utbildning, offentlig_forvaltning, finans, bygg]
+        description: Industry classification (SNI)
+      education_level:
+        type: categorical
+        values: [grundskola, gymnasium, hogskola_kort, hogskola_lang]
+        description: Highest education level (SUN2000 classification)
+      age_at_start:
+        type: float
+        description: Age at start of employment
+      company_size:
+        type: categorical
+        values: [smafretag, mellanstort, storforetag]
+        description: Size of the employer
+      municipality_type:
+        type: categorical
+        values: [storstadsomrade, storre_stad, ovriga]
+        description: Type of municipality
+      foreign_born:
+        type: integer
+        values: [0, 1]
+        description: Whether the employee is foreign-born
+
+  vanskap:
+    applies_to:
+      - vanskap
+    fields:
+      geographic_proximity:
+        type: categorical
+        values: [samma_kommun, samma_lan, annat_lan]
+        description: Geographic distance between friends
+      contact_frequency:
+        type: integer
+        range: [0, 14]
+        description: Number of contacts per week
+      friendship_origin:
+        type: categorical
+        values: [skola, arbete, foreningsliv, online, granne]
+        description: How the friendship was formed
+      age_at_formation:
+        type: float
+        description: Age when friendship was formed

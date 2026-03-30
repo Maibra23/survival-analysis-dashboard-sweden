@@ -1,0 +1,10 @@
+[project]
+name = "survival-analysis-dashboard-sweden"
+version = "0.1.0"
+description = "Interactive survival analysis dashboard exploring relationship durations in Sweden across romantic, workplace, and friendship domains."
+requires-python = ">=3.10"
+license = {text = "MIT"}
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"

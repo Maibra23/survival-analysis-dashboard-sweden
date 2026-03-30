@@ -1,0 +1,17 @@
+TOKENS = {
+    "bg_primary":     {"light": "#FFFFFF", "dark": "#0E1117"},
+    "bg_secondary":   {"light": "#F0F4F8", "dark": "#161B22"},
+    "bg_tertiary":    {"light": "#F7FAFC", "dark": "#1A202C"},
+    "text_primary":   {"light": "#1B2A4A", "dark": "#E2E8F0"},
+    "text_secondary": {"light": "#666666", "dark": "#A0AEC0"},
+    "text_tertiary":  {"light": "#AAAAAA", "dark": "#4A5568"},
+    "border":         {"light": "#E0E0E0", "dark": "#2D3748"},
+    "accent":         {"light": "#1B4F72", "dark": "#63B3ED"},
+    "romantic":       {"light": "#1B4F72", "dark": "#63B3ED"},
+    "workplace":      {"light": "#117864", "dark": "#68D391"},
+    "friendship":     {"light": "#A93226", "dark": "#FC8181"},
+    "success_bg":     {"light": "#E8F5E9", "dark": "#1C4532"},
+    "success_text":   {"light": "#27AE60", "dark": "#68D391"},
+    "danger_bg":      {"light": "#FFEBEE", "dark": "#4A1515"},
+    "danger_text":    {"light": "#C0392B", "dark": "#FC8181"},
+}
