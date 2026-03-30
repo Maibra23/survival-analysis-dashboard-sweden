@@ -371,6 +371,7 @@ def simulate_romantic(n: int = 5000, seed: int = 42) -> pd.DataFrame:
                 "age_at_marriage": round(cov["age_at_marriage"], 1),
                 "education_level": cov["education_level"],
                 "income_ratio": round(cov["income_ratio"], 3),
+                "education_mismatch": cov["education_mismatch"],
                 "has_children": cov["has_children"],
                 "same_sex_couple": cov["same_sex_couple"],
                 "foreign_born_either": cov["foreign_born_either"],
@@ -430,6 +431,7 @@ def simulate_romantic(n: int = 5000, seed: int = 42) -> pd.DataFrame:
                 "age_at_marriage": round(cov["age_at_marriage"], 1),
                 "education_level": cov["education_level"],
                 "income_ratio": round(cov["income_ratio"], 3),
+                "education_mismatch": cov["education_mismatch"],
                 "has_children": cov["has_children"],
                 "same_sex_couple": cov["same_sex_couple"],
                 "foreign_born_either": cov["foreign_born_either"],
@@ -560,10 +562,11 @@ def simulate_workplace(n: int = 5000, seed: int = 42) -> pd.DataFrame:
     total = sum(event_probs_raw.values())
     event_probs = {k: v / total for k, v in event_probs_raw.items()}
 
-    # Base hazard rates by sector (adjusted for frailty and covariates)
-    # Target overall median ~36-60 months
-    lambda_public = 0.008  # Median ~87 months
-    lambda_private = 0.016  # Median ~43 months
+    # Base hazard rate - single rate for both sectors
+    # Sector effect comes entirely from the covariate (sector_privat log-HR = 0.35)
+    # This avoids double-counting (was: different lambda + covariate effect)
+    # Target overall median ~36-60 months with mixed sector population
+    lambda_base = 0.012  # Median ~58 months before covariate adjustment
 
     # Generate covariates
     covariates = _generate_conditional_covariates_workplace(rng, n)
@@ -575,11 +578,12 @@ def simulate_workplace(n: int = 5000, seed: int = 42) -> pd.DataFrame:
     for i in range(n):
         cov = covariates.iloc[i]
 
-        # Base hazard by sector
-        base_lambda = lambda_public if cov["sector"] == "offentlig" else lambda_private
+        # Base hazard (same for all - sector effect via covariate)
+        base_lambda = lambda_base
 
-        # Gamma frailty (shape=2, scale=0.5)
-        frailty = rng.gamma(2, 0.5)
+        # Gamma frailty (shape=4, scale=0.25) - reduced variance for better coefficient recovery
+        # Mean = 1, Variance = 0.25 (reduced from 0.5 to minimize coefficient attenuation)
+        frailty = rng.gamma(4, 0.25)
 
         # Covariate effect
         is_hogskola = cov["education_level"] in ["hogskola_kort", "hogskola_lang"]

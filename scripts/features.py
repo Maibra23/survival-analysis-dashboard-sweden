@@ -48,6 +48,7 @@ BINARY_COLUMNS = [
     "same_sex_couple",
     "foreign_born_either",
     "foreign_born",
+    "education_mismatch",
 ]
 
 # Columns to exclude from feature output
