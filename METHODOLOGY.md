@@ -3,14 +3,18 @@
 ## 1. Data Sources
 
 ### 1.1 SCB Statistikdatabasen (Real Aggregate Data)
+
 Real Swedish statistics are fetched from SCB's pxweb REST API to calibrate and validate simulation parameters:
+
 - **Marriage and divorce counts** (BE/BE0101/BE0101A/ManadGiftSkilsm): Monthly counts by region, 2000-2024
 - **Marriage duration at divorce** (BE/BE0101/BE0101A/AktenskapVaraktighet): Average duration by region, 1998-2024
 - **Divorce by age group**: Distribution by age and sex
 - **Education distribution** (UF/UF0506): Population education levels using SUN2000 classification
 
 ### 1.2 Simulated Individual-Level Data
+
 Individual-level survival data is generated for three domains using parametric models calibrated to Swedish demographic patterns. The simulation engine produces datasets for:
+
 - Romantic relationships (n=5,000): aktenskap and samboskap sub-types
 - Workplace relationships (n=5,000): public and private sector
 - Friendships (n=3,000): simulated with Weibull decreasing hazard
@@ -35,9 +39,11 @@ Individual-level survival data is generated for three domains using parametric m
 ## 4. Modeling
 
 ### 4.1 Kaplan-Meier Estimator
+
 Non-parametric survival function estimation with Greenwood confidence intervals. Used as the baseline comparison for all parametric models and presented on the Overlevnadskurvor page.
 
 ### 4.2 Cox Proportional Hazards
+
 Semi-parametric model estimating covariate effects (log-hazard ratios) on the event hazard:
 
 $$h(t|X) = h_0(t) \cdot \exp(\beta^T X)$$
@@ -45,13 +51,15 @@ $$h(t|X) = h_0(t) \cdot \exp(\beta^T X)$$
 Fitted separately per domain. Model diagnostics include Schoenfeld residual tests for proportional hazards assumption.
 
 ### 4.3 Cumulative Incidence Functions (CIF)
+
 For competing risks analysis, the Aalen-Johansen estimator computes cause-specific cumulative incidence:
 
-$$F_k(t) = \int_0^t S(u^-) \, dH_k(u)$$
+$$F_k(t) = \int_0^t S(u^-)  dH_k(u)$$
 
 where $H_k$ is the cause-specific cumulative hazard. This avoids the bias of naive Kaplan-Meier in the presence of competing events.
 
 ### 4.4 Conditional Survival
+
 For the "Min Relation" flagship page, conditional survival probabilities are computed:
 
 $$S(t | T > t_0, X) = \frac{S(t | X)}{S(t_0 | X)}$$
@@ -95,3 +103,4 @@ All results should be interpreted as illustrative of survival analysis methodolo
 - Conditional survival probability computation
 - Model validation against known true parameters
 - Integration of real public statistics (SCB) with simulated microdata
+

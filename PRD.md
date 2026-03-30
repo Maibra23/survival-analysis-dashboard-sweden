@@ -7,6 +7,7 @@ Understanding relationship durations — whether romantic partnerships, employme
 ## Scope: Three Domains
 
 ### 1. Romantiska relationer (Romantic Relationships)
+
 - **Sub-types:** Aktenskap (marriage) and Samboskap (cohabitation)
 - **Data:** Simulated individual-level data calibrated to SCB marriage/divorce statistics
 - **Key covariates:** Age at marriage, education level, income ratio, children, same-sex couple status, foreign-born status, region type, marriage order
@@ -14,12 +15,14 @@ Understanding relationship durations — whether romantic partnerships, employme
 - **Competing risks:** Skilsmassa, dodsfall, emigration (aktenskap); separation, conversion to marriage, emigration (samboskap)
 
 ### 2. Arbetsplatsrelationer (Workplace Relationships)
+
 - **Focus:** Employment tenure / job duration
 - **Data:** Simulated with gamma frailty, stratified by public/private sector
 - **Key covariates:** Sector, industry (SNI), education, age at start, company size, municipality type, foreign-born status
 - **Competing risks:** Egen uppsagning, arbetsgivare uppsagning, pension, sjukskrivning
 
 ### 3. Vanskaprelationer (Friendships)
+
 - **Focus:** Friendship duration (simulated)
 - **Data:** Weibull model with decreasing hazard
 - **Key covariates:** Geographic proximity, contact frequency, friendship origin, age at formation
@@ -71,3 +74,4 @@ Target deployment via **Streamlit Cloud** with the repository connected to GitHu
 - **Plotly** — Interactive visualizations
 - **pandas / numpy / scipy** — Data processing
 - **SCB pxweb API** — Real Swedish statistics
+
