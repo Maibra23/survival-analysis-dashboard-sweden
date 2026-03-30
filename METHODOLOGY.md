@@ -31,7 +31,7 @@ Individual-level survival data is generated for three domains using parametric m
 
 - **Duration computation:** `duration_months` calculated from `start_date` and `end_date`
 - **Categorical encoding:** Dummy variables created for all categorical covariates
-- **Standardization:** Continuous covariates z-score normalized (mean=0, std=1)
+- **Standardization:** Continuous covariates are z-score normalized only when `normalize=True` in `engineer_features` (default `False` for Cox PH, which is scale-invariant)
 - **Interaction terms:** age x education, sector x foreign_born where applicable
 - **Missing value handling:** Median imputation for numeric, mode for categorical variables
 - **Schema validation:** All datasets validated against `config/schema.yaml` on load
@@ -85,6 +85,12 @@ This allows users to see their updated survival probability given they have alre
 5. **Measurement error:** Covariate values (especially self-reported items like contact frequency for friendships) are subject to measurement error not modeled in the simulation
 6. **Time-varying covariates:** All covariates are measured at baseline; changes over time (e.g., having children, moving regions) are not captured
 7. **Ecological fallacy:** SCB aggregate statistics describe population-level patterns; individual-level inferences should be made cautiously
+
+### 6.8 Synthetic Data Identifiability Bias
+
+Because simulation generates covariates that exactly match the model's assumed structure, Cox estimates are artificially well-behaved. Real data has measurement error, misspecification, and unmeasured confounders that simulation cannot reproduce. This means concordance indices and parameter recovery rates will be optimistically high compared to what would be observed with actual SCB microdata.
+
+**Mitigation:** Document this explicitly in METHODOLOGY.md and the Modellvalidering dashboard view. Add a note: "Observera att simulerade data uppfyller modellens antaganden per design. Verkliga data fran SCB skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex."
 
 ### 6.2 Limitations
 

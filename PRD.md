@@ -18,8 +18,8 @@ Understanding relationship durations — whether romantic partnerships, employme
 
 - **Focus:** Employment tenure / job duration
 - **Data:** Simulated with gamma frailty, stratified by public/private sector
-- **Key covariates:** Sector, industry (SNI), education, age at start, company size, municipality type, foreign-born status
-- **Competing risks:** Egen uppsagning, arbetsgivare uppsagning, pension, sjukskrivning
+- **Key covariates:** Sector, industry (SNI), education, age at start, company size, municipality type, foreign-born status, contract type (tillsvidare/visstid)
+- **Competing risks:** Egen uppsagning, arbetsgivare uppsagning, pension, sjukskrivning, foraldraledighet, visstid_utgang (fixed-term end)
 
 ### 3. Vanskaprelationer (Friendships)
 

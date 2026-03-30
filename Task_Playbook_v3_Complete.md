@@ -139,7 +139,7 @@ config/schema.yaml must define:
 
 PRD.md: problem statement, 3 domains, Min Relation as flagship, 8+1 dashboard pages, dual theme, systematic flaws F1-F8 referenced, deployment via Streamlit Cloud.
 
-METHODOLOGY.md: research-paper style with sections: Data Sources, Assumptions, Preprocessing, Modeling (KM, Cox, CIF, conditional survival), Evaluation, Biases (7 types from SA Reference v4.0 Section 6), Limitations, Interpretation.
+METHODOLOGY.md: research-paper style with sections: Data Sources, Assumptions, Preprocessing, Modeling (KM, Cox, CIF, conditional survival), Evaluation, Biases (8 types from SA Reference v4.0 Section 6, including 6.8 synthetic identifiability), Limitations, Interpretation.
 
 PROJECT_MAP.md: Mermaid diagram with data layer (SCB API, simulation engine), processing layer (loader, features), modeling layer (survival_models, competing_risks), dashboard layer (8+1 pages), config layer (schema, tokens, true_params). Use different shapes per layer.
 
@@ -157,7 +157,7 @@ Git init, commit: "feat: project scaffolding with 3 domains and dual theme"
 - [ ] `grep -r "allsvenskan\|lagmedlemskap\|team_membership\|Allsvenskan" . --include="*.py" --include="*.yaml" --include="*.md"` returns NOTHING
 - [ ] All 9 dashboard page files exist in dashboard/pages/
 - [ ] PRD.md mentions "dual theme" and lists all 8 dashboard pages by Swedish name
-- [ ] METHODOLOGY.md has a Biases section listing 7 bias types
+- [ ] METHODOLOGY.md has a Biases section listing 8 bias types (including Section 6.8 synthetic identifiability)
 - [ ] All stub .py files are importable without errors
 
 ---
@@ -240,6 +240,53 @@ REFERENCE: SA Reference v4.0, Sections 2 (data sources) and 3 (simulation spec).
 
 This module generates individual-level survival datasets for exactly 3 domains. It must implement 3 systematic flaw fixes.
 
+PRE-STEP: Before generating simulated data, load the SCB migration
+data to calibrate emigration competing-risk proportions.
+
+If data/raw/scb_migration_marital.csv exists (from Task 1.2 or
+a manual addition), read it and extract:
+  - Annual emigration count for married individuals
+  - Annual emigration count for unmarried/cohabiting individuals
+  - Divide by total married/unmarried population to get
+    emigration rate per year
+
+Use these rates to set the emigration competing-risk proportion
+in simulate_romantic() rather than the hardcoded values.
+
+If the CSV does not exist, fall back to these SCB-sourced defaults:
+  - Swedish emigration rate for married persons: approximately
+    0.3% per year (source: SCB BE0101, approximately 3,000
+    married emigrants per year out of ~1 million married couples)
+  - For samboskap: approximately 0.5% per year (higher mobility
+    among younger cohabiting population)
+
+These rates translate to competing-risk event proportions:
+  Aktenskap emigration: 0.04 (was 0.10 — reduced to match SCB)
+  Samboskap emigration: 0.08 (was 0.15 — reduced to match SCB)
+
+Adjust the other competing-risk proportions to compensate:
+  Aktenskap: skilsmassa 0.84, dodsfall 0.12, emigration 0.04
+  Samboskap: separation 0.60, converted_to_marriage 0.30, emigration 0.10
+
+WORKPLACE COMPETING RISKS UPDATE:
+Add two items to the event_type list:
+  - foraldraledighet (parental leave exit): 0.05 proportion
+  - visstid_utgang (fixed-term contract expiry): 0.08 proportion
+
+Adjust other proportions:
+  egen_uppsagning 0.30, arbetsgivare_uppsagning 0.12,
+  pension 0.12, sjukskrivning 0.05,
+  foraldraledighet 0.05, visstid_utgang 0.08,
+  censored 0.28
+
+Add one covariate:
+  contract_type: choice(["tillsvidare", "visstid"], p=[0.82, 0.18])
+  (82% permanent, 18% fixed-term — from SCB AKU)
+  Log-HR for visstid: 0.50 (fixed-term contracts have ~1.6x exit rate)
+
+Add this to config/true_parameters.json under "arbetsplats":
+  "contract_visstid": 0.50
+
 FUNCTION 1: simulate_romantic(n=5000, seed=42) -> pd.DataFrame
 
 Generate a dataset with TWO sub-types: aktenskap (70% of n) and samboskap (30% of n).
@@ -282,8 +329,8 @@ Covariate effects on hazard (multiply base hazard by exp(beta * x)):
   marriage_order_2plus (binary): log-HR = 0.40 (risk)
 
 Competing risks (event_type for those who experience event):
-  Aktenskap: skilsmassa 0.80, dodsfall 0.10, emigration 0.10
-  Samboskap: separation 0.55, converted_to_marriage 0.30, emigration 0.15
+  Aktenskap: skilsmassa 0.84, dodsfall 0.12, emigration 0.04
+  Samboskap: separation 0.60, converted_to_marriage 0.30, emigration 0.10
   Overall censoring rate: approximately 48% should be event_observed=0
 
 Output columns: subject_id, relationship_type (romantisk_aktenskap or romantisk_samboskap),
@@ -307,6 +354,8 @@ Covariates (conditional generation):
   company_size: choice(["smafretag","mellanstort","storforetag"], p=[0.45,0.30,0.25])
   municipality_type: same 3 categories
   foreign_born: Bernoulli(0.20)
+  contract_type: choice(["tillsvidare", "visstid"], p=[0.82, 0.18])
+    (82% permanent, 18% fixed-term — from SCB AKU)
 
 Covariate effects:
   sector_privat: log-HR = 0.35
@@ -314,14 +363,18 @@ Covariate effects:
   education_hogskola (kort or lang): log-HR = -0.20
   company_storforetag: log-HR = -0.15
   foreign_born: log-HR = 0.12
+  contract_visstid (binary: 1 if contract_type is visstid): log-HR = 0.50
 
-Competing risks: egen_uppsagning 0.55, arbetsgivare_uppsagning 0.18,
-  pension 0.15, sjukskrivning 0.12
+Competing risks (event_type for those who experience event):
+  egen_uppsagning 0.30, arbetsgivare_uppsagning 0.12,
+  pension 0.12, sjukskrivning 0.05, foraldraledighet 0.05, visstid_utgang 0.08
+  Outcome mix (events + censored): the six event types above plus censored ~0.28 of all rows (tune simulation to hit ~47% event_observed=0 overall)
 Censoring rate: approximately 47%
 
 Output columns: subject_id, relationship_type (arbetsplats), start_date, end_date,
   event_observed, event_type, duration_months, sector, industry_sector_sni,
-  education_level, age_at_start, company_size, municipality_type, foreign_born
+  education_level, age_at_start, company_size, municipality_type, foreign_born,
+  contract_type
 
 FUNCTION 3: simulate_friendships(n=3000, seed=42) -> pd.DataFrame
 
@@ -363,7 +416,8 @@ After defining the log-HR values above, write them to config/true_parameters.jso
     "age_at_start": -0.03,
     "education_hogskola": -0.20,
     "company_storforetag": -0.15,
-    "foreign_born": 0.12
+    "foreign_born": 0.12,
+    "contract_visstid": 0.50
   },
   "vanskap": {
     "geographic_annat_lan": 0.45,
@@ -396,6 +450,11 @@ Commit: "feat: simulation engine with conditional covariates (F4), true params (
 **VERIFICATION GATE — Task 1.3:**
 - [ ] Exactly 3 CSV files in data/simulated/: romantic.csv, workplace.csv, friendships.csv
 - [ ] config/true_parameters.json populated with log-HR values for all 3 domains
+- [ ] Emigration proportion for aktenskap is approximately 0.04 (not 0.10)
+- [ ] Emigration proportion for samboskap is approximately 0.08-0.10 (not 0.15)
+- [ ] Workplace event_type includes foraldraledighet and visstid_utgang
+- [ ] contract_type covariate exists in workplace.csv with values tillsvidare/visstid
+- [ ] config/true_parameters.json arbetsplats section includes contract_visstid: 0.50
 - [ ] data/simulated/sensitivity_summary.csv exists with 5 seeds x 3 domains = 15 rows
 - [ ] `python -c "import pandas as pd; df=pd.read_csv('data/simulated/romantic.csv'); print(df[['age_at_marriage','education_level']].corr())"` shows non-zero correlation
 - [ ] relationship_type values in romantic.csv are only: romantisk_aktenskap, romantisk_samboskap
@@ -447,10 +506,13 @@ loader.py must implement:
 
 features.py must implement:
 
-1. engineer_features(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]
+1. engineer_features(df: pd.DataFrame, normalize: bool = False) -> tuple[pd.DataFrame, list[str]]
    - Computes duration_months from start_date and end_date if not already present
    - Creates binary dummy variables for categorical covariates
-   - Standardizes numeric covariates (z-score: subtract mean, divide by std)
+   - Standardizes numeric covariates (z-score: subtract mean, divide by std) ONLY when normalize=True.
+     Default normalize=False: Cox PH is scale-invariant, so z-score normalization is unnecessary and omitted by default.
+     Set normalize=True for parametric or regularized models when scaling is needed.
+   - Docstring must state: normalize is for parametric/regularized models; Cox omits normalization by default.
    - Creates interaction terms: age x education_level, sector x foreign_born (where applicable)
    - Handles missing values: impute median for numeric, mode for categorical
    - Returns (enriched_df, feature_names_list)
@@ -476,6 +538,7 @@ Commit: "feat: dataset loader (3 domains) and feature engineering"
 - [ ] `load_dataset("simulated", "romantisk")` loads romantic.csv successfully
 - [ ] `load_dataset("simulated", "nonexistent")` raises ValueError with helpful message
 - [ ] `engineer_features(df)` returns DataFrame with more columns than input (dummies added)
+- [ ] Default `engineer_features(df)` leaves continuous covariates on raw scale (no z-score unless normalize=True)
 - [ ] `prepare_survival_data(df, "arbetsplats")` returns tuple of (T, E, X) with T.shape == E.shape
 - [ ] No NaN values in output of engineer_features()
 - [ ] No reference to "allsvenskan" in either file
@@ -614,9 +677,9 @@ FUNCTION 10: validate_against_truth(fitted_cox_models_dict) -> pd.DataFrame [F1 
 FUNCTION 11: (utility) get_domain_covariates(domain: str) -> list[str]
   Returns the list of covariate column names for the specified domain.
   romantisk: ["age_at_marriage", "education_mismatch", "has_children", "same_sex_couple", "foreign_born_either", "region_storstadsomrade", "marriage_order_2plus"]
-  arbetsplats: ["sector_privat", "age_at_start", "education_hogskola", "company_storforetag", "foreign_born"]
+  arbetsplats: ["sector_privat", "age_at_start", "education_hogskola", "company_storforetag", "foreign_born", "contract_visstid"]
   vanskap: ["geographic_annat_lan", "contact_frequency", "origin_foreningsliv", "age_at_formation"]
-  NOTE: These are the DUMMY-ENCODED names that match the simulation engine output AFTER feature engineering. They must match exactly what features.py produces.
+  NOTE: arbetsplats has 6 covariates (dummy-encoded names after feature engineering). These must match exactly what features.py produces.
 
 Add a __main__ block that:
   from scripts.loader import load_all_domains
@@ -639,6 +702,7 @@ Commit: "feat: survival models with PH diagnostics (F2), conditional survival (F
 - [ ] predict_conditional_survival(model, covs, 360, 12) does NOT return NaN (edge case: 30yr marriage)
 - [ ] validate_against_truth returns DataFrame where >= 80% of truth_in_ci is True
 - [ ] get_domain_covariates("romantisk") returns exactly 7 covariate names
+- [ ] get_domain_covariates("arbetsplats") returns exactly 6 covariate names
 - [ ] No reference to allsvenskan in the file
 
 ---
@@ -655,7 +719,7 @@ In survival-analysis-dashboard-sweden, implement models/competing_risks.py.
 3 domains. Competing risk event types per domain:
   romantisk_aktenskap: skilsmassa, dodsfall, emigration
   romantisk_samboskap: separation, converted_to_marriage, emigration
-  arbetsplats: egen_uppsagning, arbetsgivare_uppsagning, pension, sjukskrivning
+  arbetsplats: egen_uppsagning, arbetsgivare_uppsagning, pension, sjukskrivning, foraldraledighet, visstid_utgang
   vanskap: distance_drift, conflict, life_transition
 
 IMPORTS:
@@ -697,7 +761,7 @@ Commit: "feat: competing risks with CIF estimation for 3 domains"
 ```
 
 **VERIFICATION GATE — Task 2.2:**
-- [ ] compute_all_cifs returns dict with correct event types per domain
+- [ ] compute_all_cifs returns dict with correct event types per domain (arbetsplats includes six causes: egen_uppsagning, arbetsgivare_uppsagning, pension, sjukskrivning, foraldraledighet, visstid_utgang)
 - [ ] CIF values are in [0, 1] and sum to <= 1.0 across all causes at any time point
 - [ ] fit_cause_specific_cox works for at least the top 2 causes per domain
 - [ ] Docstrings explain KM overestimation in competing risks context
@@ -935,6 +999,9 @@ def render():
         user_inputs["industry"] = st.selectbox("Bransch", ["Tillverkning", "Handel", "IT/Telekom", "Vard/Omsorg", "Utbildning", "Offentlig forvaltning", "Finans", "Bygg"])
         user_inputs["company_size"] = st.radio("Foretagsstorlek", ["Litet (1-49)", "Medelstort (50-249)", "Stort (250+)"])
         user_inputs["age_start"] = st.slider("Hur gammal var du nar du borjade?", 18, 65, 30)
+        user_inputs["contract"] = st.radio(
+            "Har du en tillsvidareanstallning eller visstidsanstallning?",
+            ["Tillsvidare (fast)", "Visstid (tidsbegransad)"])
     
     elif domain == "vanskap":
         user_inputs["already_months"] = st.slider("Hur lange har ni varit vanner? (manader)", 0, 480, 36)
@@ -1050,6 +1117,7 @@ def _map_inputs_to_covariates(domain, inputs):
             "education_hogskola": 0,  # simplified
             "company_storforetag": 1 if "Stort" in inputs["company_size"] else 0,
             "foreign_born": 0,
+            "contract_visstid": 1 if "Visstid" in inputs["contract"] else 0,
         }
     elif domain == "vanskap":
         freq_map = {"Dagligen": 7, "Varje vecka": 2, "Varje manad": 0.5, "Sallan": 0.1}
@@ -1086,6 +1154,7 @@ def _covariate_to_swedish(cov_name):
         "education_hogskola": "Hogre utbildning",
         "company_storforetag": "Stort foretag",
         "foreign_born": "Utrikes fodd",
+        "contract_visstid": "Visstidsanstallning",
         "geographic_annat_lan": "Olika stad",
         "contact_frequency": "Kontaktfrekvens",
         "origin_foreningsliv": "Vanner via forening",
@@ -1151,7 +1220,7 @@ Pin requirements. Verify both themes. Push. Deploy. Tag v1.0.0.
 - [ ] Min Relation feedback loop caveat present
 - [ ] Model validation shows true vs estimated comparison
 - [ ] CI bands visible on all survival curves in both themes
-- [ ] All 7 biases documented in METHODOLOGY.md
+- [ ] All 8 biases documented in METHODOLOGY.md
 - [ ] All 8 flaws documented in PRD.md
 - [ ] pytest passes with 0 failures
 - [ ] PROJECT_MAP.md reflects final architecture

@@ -1,1 +1,25 @@
-{}
+{
+  "romantisk": {
+    "age_at_marriage": -0.058,
+    "education_mismatch": 0.22,
+    "has_children": -0.15,
+    "same_sex_couple": 0.34,
+    "foreign_born_either": 0.18,
+    "region_storstadsomrade": -0.10,
+    "marriage_order_2plus": 0.40
+  },
+  "arbetsplats": {
+    "sector_privat": 0.35,
+    "age_at_start": -0.03,
+    "education_hogskola": -0.20,
+    "company_storforetag": -0.15,
+    "foreign_born": 0.12,
+    "contract_visstid": 0.50
+  },
+  "vanskap": {
+    "geographic_annat_lan": 0.45,
+    "contact_frequency": -0.15,
+    "origin_foreningsliv": -0.20,
+    "age_at_formation": -0.02
+  }
+}
