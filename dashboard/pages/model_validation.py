@@ -186,6 +186,35 @@ def render() -> None:
             },
         )
 
+    with st.expander("Hur fungerar valideringen?"):
+        st.markdown("""
+**Validering mot kanda parametrar**
+
+Eftersom data ar simulerade med kanda sanna parametrar (lagrade i `config/true_parameters.json`),
+kan vi validera hur val modellen atervinner dessa parametrar.
+
+**Sant vs. skattat diagram:**
+- Varje punkt representerar en kovariats sanna log-riskkvot (x) och skattade log-riskkvot (y)
+- Punkter nara diagonalen = god atervinning
+- Felstaplar visar 95% konfidensintervall
+- Farger representerar olika domaner
+
+**Tackningsgrad (Coverage):**
+- Andelen kovariater dar det sanna vardet faller inom det skattade 95% KI
+- Forvantad tackningsgrad: 95% (om modellen ar korrekt specificerad)
+- >85%: God modell
+- 70-85%: Acceptabel
+- <70%: Systematiska problem
+
+**Valideringstabell:**
+- Gron rad: Sant varde inom konfidensintervallet
+- Rod rad: Sant varde utanfor konfidensintervallet
+
+**Viktigt att notera:**
+Simulerade data uppfyller modellens antaganden per design. Verkliga data fran SCB
+skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
+        """)
+
     # --- Styled validation table ---
     table_df = validation_df.copy()
     table_df = table_df.rename(

@@ -232,3 +232,31 @@ def render() -> None:
             }
         },
     )
+
+    with st.expander("Hur tolkar jag riskfunktionen?"):
+        st.markdown("""
+**Riskfunktionen h(t) - Hazard Rate**
+
+Riskfunktionen visar den **omedelbara risken** for att en relation avslutas vid tidpunkt t,
+givet att den har varat fram till t.
+
+**Tolkning av kurvans form:**
+- **Hog topp:** Manga relationer avslutas just da (t.ex. provanstallningsperiod vid 0-12 manader)
+- **Sjunkande kurva:** Relationer som overlever blir mer stabila over tid
+- **Flat kurva:** Konstant risk oberoende av varaktighet
+- **Stigande kurva:** Okad risk over tid (ovanligt for relationer)
+
+**Teknisk detalj:**
+- Kurvorna ar utjamnade med Nelson-Aalen-skattaren och karnutjamning (kernel smoothing)
+- Stegfunktionen (for romantisk) visar den underliggande simuleringsmodellens
+  styckvisa exponentialfordelning
+
+**Exempel:**
+Om h(t) = 0.008 vid 24 manader innebar det att ca 0.8% av de relationer som fortfarande
+pagar vid 2 ar avslutas under den kommande korta tidsperioden.
+
+**Skillnad mot overlevnadskurvan:**
+- Overlevnadskurvan S(t) visar *andelen* som overlever till tid t
+- Riskfunktionen h(t) visar *hastigheten* pa avslutningar vid tid t
+- Matematiskt: h(t) = -d/dt[log S(t)]
+        """)

@@ -126,6 +126,27 @@ def render() -> None:
         "Overlevnadskurvor for tre svenska relationsdomaner. Klicka pa 'Overlevnadskurvor' i menyn for detaljerad analys."
     )
 
+    with st.expander("Vad visar detta?"):
+        st.markdown("""
+**Overlevnadskurvor for tre svenska relationsdomaner**
+
+Dessa kurvor visar andelen relationer som fortfarande pagar vid varje tidpunkt:
+
+- **Y-axeln (Overlevnad):** Andelen relationer som inte avslutats. 1.0 = 100% pagar fortfarande.
+- **X-axeln (Manader):** Tid sedan relationens start.
+- **Kurvornas lutning:** Brant nedgang = manga avslutningar under den perioden.
+
+**Tolkning:**
+- En kurva som planar ut visar att relationer som overlever langre blir mer stabila.
+- Skillnader mellan domaner speglar olika dynamik: romantiska relationer har langre median,
+  arbetsplatsrelationer har hogre tidig omsattning (provanstallningar).
+
+**Metod:** Kaplan-Meier-skattning med simulerade data kalibrerade mot SCB.
+
+**Exempel:** Om kurvan visar 0.8 vid 60 manader innebar det att 80% av relationerna
+fortfarande pagar efter 5 ar.
+        """)
+
     # Data scale summary (Visual 16)
     total_n = len(_load_all())
     st.markdown(

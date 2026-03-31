@@ -309,3 +309,39 @@ def render() -> None:
                     }
                 },
             )
+
+    with st.expander("Hur tolkar jag SCB-jamforelsen?"):
+        st.markdown("""
+**Jamforelse med SCB:s officiella statistik**
+
+Denna sida visar hur val var simulerade data stammer overens med verkliga
+aggregat fran Statistiska centralbyran (SCB).
+
+**Utbildningsfordelning:**
+- Visar representativiteten i simuleringen
+- Staplar nara varandra = god kalibrering
+- Skillnader kan indikera overrepresentation av vissa grupper
+
+**Skilsmassor per aldersgrupp (heatmap):**
+- Morkare farg = fler skilsmassor i cellen
+- Visar vilka aldersgrupper som har hogst skilsmassotal
+- Trender over tid syns horisontellt
+
+**Giftermal och skilsmassor per manad:**
+- Visar sasongsvariationer (t.ex. fler giftermal pa sommaren)
+- Pandemic-effekter kan vara synliga 2020-2021
+
+**Aktenskapets medelvaraktighet:**
+- Trend over tid for hur langa aktenskap ar vid skilsmassa
+- Okning innebar att par vantar langre innan skilsmassa
+
+**Datakalla:**
+SCB Statistikdatabasen via pxweb API. Data inkluderar:
+- Utbildningsregistret (UF0506)
+- Befolkningsstatistik (BE0101)
+- Familjestatistik
+
+**Exempel:**
+Om simulerade data visar 25% hogskoleutbildade men SCB visar 30%,
+innebar det att simuleringen underskattar denna grupp nagot.
+        """)

@@ -69,59 +69,60 @@ graph TB
 | Arbetsplats | arbetsplats | Simulated |
 | Vanskap | vanskap | Simulated |
 
-## File Status (After Day 1)
+## File Status (Complete)
 
 ### Config Layer
 
-| File | Status |
-|------|--------|
-| config/schema.yaml | DONE |
-| config/constants.py | DONE |
-| config/theme_tokens.py | DONE |
-| config/true_parameters.json | DONE |
+| File | Status | Lines |
+|------|--------|-------|
+| config/schema.yaml | DONE | ~150 |
+| config/constants.py | DONE | ~80 |
+| config/theme_tokens.py | DONE | ~120 |
+| config/true_parameters.json | DONE | ~100 |
 
 ### Scripts Layer
 
-| File | Status |
-|------|--------|
-| scripts/scb_api.py | DONE |
-| scripts/simulate_swedish.py | DONE |
-| scripts/loader.py | DONE |
-| scripts/features.py | DONE |
+| File | Status | Lines |
+|------|--------|-------|
+| scripts/scb_api.py | DONE | ~200 |
+| scripts/simulate_swedish.py | DONE | ~850 |
+| scripts/loader.py | DONE | ~180 |
+| scripts/features.py | DONE | ~350 |
 
 ### Models Layer
 
-| File | Status |
-|------|--------|
-| models/survival_models.py | STUB |
-| models/competing_risks.py | STUB |
+| File | Status | Lines |
+|------|--------|-------|
+| models/survival_models.py | DONE | ~1,150 |
+| models/competing_risks.py | DONE | ~565 |
 
 ### Dashboard Layer
 
-| File | Status |
-|------|--------|
-| dashboard/components/theme.py | DONE |
-| dashboard/app.py | STUB |
-| dashboard/pages/overview.py | STUB |
-| dashboard/pages/min_relation.py | STUB |
-| dashboard/pages/survival_curves.py | STUB |
-| dashboard/pages/hazard_rates.py | STUB |
-| dashboard/pages/competing_risks.py | STUB |
-| dashboard/pages/subgroup_comparison.py | STUB |
-| dashboard/pages/model_validation.py | STUB |
-| dashboard/pages/scb_overlay.py | STUB |
-| dashboard/pages/advanced_explorer.py | STUB |
+| File | Status | Lines |
+|------|--------|-------|
+| dashboard/components/theme.py | DONE | ~180 |
+| dashboard/app.py | DONE | ~65 |
+| dashboard/pages/overview.py | DONE | ~161 |
+| dashboard/pages/min_relation.py | DONE | ~641 |
+| dashboard/pages/survival_curves.py | DONE | ~345 |
+| dashboard/pages/hazard_rates.py | DONE | ~263 |
+| dashboard/pages/competing_risks.py | DONE | ~356 |
+| dashboard/pages/subgroup_comparison.py | DONE | ~312 |
+| dashboard/pages/model_validation.py | DONE | ~348 |
+| dashboard/pages/scb_overlay.py | DONE | ~347 |
+| dashboard/pages/advanced_explorer.py | DONE | ~530 |
 
 ### Tests Layer
 
-| File | Status |
-|------|--------|
-| tests/test_loader.py | STUB |
-| tests/test_simulation.py | STUB |
-| tests/test_models.py | STUB |
-| tests/test_theme.py | STUB |
+| File | Status | Tests |
+|------|--------|-------|
+| tests/test_loader.py | DONE | 17 tests |
+| tests/test_simulation.py | DONE | 22 tests |
+| tests/test_models.py | DONE | 27 tests |
+| tests/test_theme.py | DONE | 22 tests |
 
 ## Summary
 
-- **DONE**: 9 files (4 config + 4 scripts + 1 theme component)
-- **STUB**: 15 files (2 models + 10 dashboard + 4 tests)
+- **DONE**: 24 files
+- **STUB**: 0 files
+- **Total Tests**: 88 passing tests across 4 test modules

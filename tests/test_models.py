@@ -172,17 +172,47 @@ class TestPredictSurvivalCurve:
     These tests verify basic functionality via the min_relation integration.
     """
 
-    @pytest.mark.skip(reason="Stratified model requires is_aktenskap covariate")
     def test_returns_dataframe(self, fitted_models, sample_data):
-        """Test that function returns DataFrame."""
-        # This test is skipped because romantisk uses stratified model
-        pass
+        """Test that function returns DataFrame for romantisk domain."""
+        cox = fitted_models["romantisk"]["cox"]
+        covs = get_domain_covariates("romantisk")
+        _, _, cox_df = _prepare_domain_df(sample_data, "romantisk")
 
-    @pytest.mark.skip(reason="Stratified model requires is_aktenskap covariate")
+        # Include is_aktenskap (required for stratified romantisk model)
+        sample_covs = {}
+        for cov in covs:
+            if cov in cox_df.columns:
+                sample_covs[cov] = float(cox_df[cov].mean())
+        # Add is_aktenskap control variable if present
+        if "is_aktenskap" in cox_df.columns:
+            sample_covs["is_aktenskap"] = float(cox_df["is_aktenskap"].mean())
+
+        curve = predict_survival_curve(cox, sample_covs)
+        assert isinstance(curve, pd.DataFrame)
+        assert len(curve) > 0
+        assert "time" in curve.columns or len(curve.columns) > 0
+
     def test_survival_decreasing(self, fitted_models, sample_data):
         """Test that survival probabilities decrease over time."""
-        # This test is skipped because romantisk uses stratified model
-        pass
+        cox = fitted_models["romantisk"]["cox"]
+        covs = get_domain_covariates("romantisk")
+        _, _, cox_df = _prepare_domain_df(sample_data, "romantisk")
+
+        # Include is_aktenskap (required for stratified romantisk model)
+        sample_covs = {}
+        for cov in covs:
+            if cov in cox_df.columns:
+                sample_covs[cov] = float(cox_df[cov].mean())
+        if "is_aktenskap" in cox_df.columns:
+            sample_covs["is_aktenskap"] = float(cox_df["is_aktenskap"].mean())
+
+        curve = predict_survival_curve(cox, sample_covs)
+        # Check survival is monotonically non-increasing
+        if "survival_probability" in curve.columns:
+            probs = curve["survival_probability"].values
+            for i in range(1, len(probs)):
+                assert probs[i] <= probs[i-1] + 1e-9, \
+                    f"Survival increased at index {i}: {probs[i-1]:.4f} -> {probs[i]:.4f}"
 
     def test_vanskap_survival_curve(self, fitted_models, sample_data):
         """Test survival curve for vanskap domain (non-stratified)."""

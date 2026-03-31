@@ -198,6 +198,41 @@ def render() -> None:
         },
     )
 
+    with st.expander("Vad ar konkurrerande risker?"):
+        st.markdown("""
+**Kumulativ incidensfunktion (CIF)**
+
+Konkurrerande risker uppstar nar en relation kan avslutas av flera olika orsaker,
+och forekommen av en orsak forhindrar observation av de andra.
+
+**Varfor inte vanlig Kaplan-Meier?**
+- KM behandlar alla andra orsaker som censurering
+- Detta overskattar risken for varje enskild orsak
+- CIF ger en korrekt bild av den verkliga risken
+
+**Tolkning av diagrammet:**
+- Varje faergomrade representerar en orsak
+- Y-axeln visar den kumulativa sannolikheten
+- Summan av alla CIF kan aldrig overstiga 1
+- Staplad yta visar total risk for nagot slags avslut
+
+**Orsaksspecifik Cox-modell:**
+- Analyserar riskfaktorer for en specifik orsak
+- Behandlar andra orsaker som censurering
+- HR > 1: Okad risk for denna specifika orsak
+- HR < 1: Minskad risk (skyddande faktor)
+
+**Exempel:**
+Om CIF for "konflikt" ar 0.15 vid 5 ar, innebar det att 15% av alla relationer
+forvontas avslutas pa grund av konflikt inom 5 ar, med hansyn tagen till
+att de ocksa kan avslutas av andra orsaker.
+
+**Begronsningar:**
+- Krover tillrackligt manga observationer per orsak
+- Antar oberoende censurering
+- Sallsynta orsaker kan ha breda konfidensintervall
+        """)
+
     # --- Visual 7: CIF summary table ---
     st.subheader("Sammanfattning")
     rows = []

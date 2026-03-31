@@ -280,3 +280,32 @@ def render() -> None:
         st.success("Statistiskt signifikant skillnad")
     else:
         st.info("Ingen signifikant skillnad pavisad")
+
+    with st.expander("Vad ar log-rank-testet?"):
+        st.markdown("""
+**Log-rank-testet**
+
+Log-rank-testet jamfor overlevnadskurvor mellan tva eller flera grupper for att avgora
+om skillnaderna ar statistiskt signifikanta.
+
+**Hur det fungerar:**
+1. Vid varje handelse (relationens slut) jamfors antalet handelser i varje grupp
+   med det forvantade antalet under nollhypotesen (inga gruppskillnader)
+2. Avvikelserna summeras over alla handelser
+3. Ett chi-kvadrat-test ger p-vardet
+
+**Tolkning av p-vardet:**
+- **p < 0.05:** Statistiskt signifikant skillnad mellan grupperna
+  (vi forkastar nollhypotesen att kurvorna ar lika)
+- **p >= 0.05:** Ingen signifikant skillnad pavisad
+  (vi kan inte forkasta nollhypotesen)
+
+**Begransningar:**
+- Testet ar kansligt for tidiga handelser
+- Grupper med olika riskprofiler over tid kan ge vilseledande resultat
+- Stora stickprov kan ge signifikanta skillnader som inte ar praktiskt meningsfulla
+
+**Exempel:**
+Om p = 0.01 for jamforelse mellan storstad och landsbygd innebar det att
+skillnaden i overlevnadskurvor ar osannolik att bero pa slumpen (endast 1% chans).
+        """)
