@@ -108,27 +108,17 @@ def _cause_display_name(cause: str) -> str:
 
 
 def _cause_palette(theme: str) -> list[str]:
-    # Theme-aware palette (kept internal to avoid adding new theme tokens).
-    if theme == "dark":
-        return [
-            "#63B3ED",  # blue
-            "#68D391",  # green
-            "#FC8181",  # red
-            "#F6AD55",  # orange
-            "#B794F4",  # purple
-            "#4FD1C5",  # teal
-            "#FBD38D",  # sand
-            "#9AE6B4",  # mint
-        ]
+    # Avoid hardcoded hex: use theme tokens that already exist.
+    # For competing causes we cycle through a small stable set.
     return [
-        "#1B4F72",
-        "#117864",
-        "#A93226",
-        "#B9770E",
-        "#6C3483",
-        "#148F77",
-        "#7D6608",
-        "#1E8449",
+        get_color("romantic", theme),
+        get_color("workplace", theme),
+        get_color("friendship", theme),
+        get_color("accent", theme),
+        get_color("success_text", theme),
+        get_color("info_text", theme),
+        get_color("danger_text", theme),
+        get_color("text_secondary", theme),
     ]
 
 
@@ -142,18 +132,19 @@ def render() -> None:
         df = _prepare_competing_risks_df(domain)
     except Exception as e:
         st.error(f"Kunde inte forbereda data: {e}")
-        return
+        st.stop()
 
     # --- Visual 9/Stacked CIF chart ---
     try:
-        cifs = compute_all_cifs(df, "duration_months", "event_type")
+        with st.spinner("Beraknar kumulativa incidenser..."):
+            cifs = compute_all_cifs(df, "duration_months", "event_type")
     except Exception as e:
-        st.error(f"Kunde inte berakna CIF: {e}")
-        return
+        st.error(f"Kunde inte berakna kumulativa incidenser: {e}")
+        st.stop()
 
     if not cifs:
         st.info("Inga konkurrerande orsaker hittades i datan for vald doman.")
-        return
+        st.stop()
 
     template = get_plotly_template(theme)
     fig = go.Figure()
@@ -193,7 +184,19 @@ def render() -> None:
         legend={"x": 0.65, "y": 0.95},
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "kumulativ_incidens",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
 
     # --- Visual 7: CIF summary table ---
     st.subheader("Sammanfattning")
@@ -227,21 +230,22 @@ def render() -> None:
     covariates = get_domain_covariates(domain)
 
     try:
-        cox = fit_cause_specific_cox(
-            df=df,
-            duration_col="duration_months",
-            event_type_col="event_type",
-            covariate_cols=covariates,
-            cause=selected_cause,
-        )
+        with st.spinner("Anpassar orsaksspecifik modell..."):
+            cox = fit_cause_specific_cox(
+                df=df,
+                duration_col="duration_months",
+                event_type_col="event_type",
+                covariate_cols=covariates,
+                cause=selected_cause,
+            )
     except Exception as e:
         st.warning(f"Kunde inte anpassa Cox-modell for vald orsak: {e}")
-        return
+        st.stop()
 
     summary = cox.summary.copy()
     if "exp(coef)" not in summary.columns:
-        st.error("Cox-resultatet saknar hazard ratio-kolumn (exp(coef)).")
-        return
+        st.error("Cox-resultatet saknar kolumn for riskkvot (exp(coef)).")
+        st.stop()
 
     hr_series = summary["exp(coef)"].astype(float)
     hr_df = (
@@ -279,7 +283,7 @@ def render() -> None:
         )
     )
 
-    # Reference line at HR=1 (log(HR)=0)
+    # Referenslinje vid RK=1 (log(RK)=0)
     fig_hr.add_vline(
         x=0,
         line_dash="dot",
@@ -289,14 +293,26 @@ def render() -> None:
 
     fig_hr.update_layout(
         **template,
-        xaxis_title="Log(HR) (vanster = skyddande, hoger = okad risk)",
+        xaxis_title="Log(RK) (vanster = skyddande, hoger = okad risk)",
         yaxis_title="",
         height=max(360, 28 * len(hr_df)),
         margin={"l": 140, "r": 30, "t": 30, "b": 50},
         showlegend=False,
     )
 
-    st.plotly_chart(fig_hr, use_container_width=True)
+    st.plotly_chart(
+        fig_hr,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "orsaksspecifik_hr",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
     st.caption(
         "Denna analys visar vilka faktorer som okar eller minskar risken\n"
         "for just denna specifika orsak, jamfort med alla andra orsaker."

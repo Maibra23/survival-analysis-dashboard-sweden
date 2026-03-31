@@ -38,30 +38,23 @@ def _load_sensitivity() -> pd.DataFrame:
     return pd.read_csv(p)
 
 
-def _style_validation_rows(styler: pd.io.formats.style.Styler) -> pd.io.formats.style.Styler:
-    def row_style(row):
-        ok = bool(row.get("truth_in_ci", False))
-        bg = "#E8F5E9" if ok else "#FFEBEE"
-        return [f"background-color: {bg}"] * len(row)
-
-    return styler.apply(row_style, axis=1)
-
-
 def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Modellvalidering")
 
     try:
+        _ = load_all_domains()
         domain_results = _fit_all()
         cox_models = {d: domain_results[d]["cox"] for d in domain_results}
-        validation_df = validate_against_truth(cox_models)
+        with st.spinner("Validerar modellparametrar..."):
+            validation_df = validate_against_truth(cox_models)
     except Exception as e:
         st.error(f"Kunde inte anpassa modeller eller skapa validering: {e}")
-        return
+        st.stop()
 
     if validation_df is None or len(validation_df) == 0:
         st.warning("Ingen valideringsdata kunde beraknas.")
-        return
+        st.stop()
 
     # --- Visual 11: Coverage probability summary ---
     total = int(len(validation_df))
@@ -169,9 +162,9 @@ def render() -> None:
 
         fig.update_layout(
             **template,
-            title="Sant vs skattat log(HR)",
-            xaxis_title="Sant log(HR)",
-            yaxis_title="Skattat log(HR)",
+            title="Sant vs skattat log(RK)",
+            xaxis_title="Sant log(RK)",
+            yaxis_title="Skattat log(RK)",
             height=420,
             margin=dict(l=50, r=20, t=50, b=50),
             legend=dict(x=0.02, y=0.98),
@@ -179,7 +172,19 @@ def render() -> None:
         fig.update_xaxes(range=[lo, hi])
         fig.update_yaxes(range=[lo, hi])
 
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={
+                "toImageButtonOptions": {
+                    "format": "png",
+                    "filename": "validering_scatter",
+                    "height": 600,
+                    "width": 1000,
+                    "scale": 2,
+                }
+            },
+        )
 
     # --- Styled validation table ---
     table_df = validation_df.copy()
@@ -187,13 +192,13 @@ def render() -> None:
         columns={
             "domain": "Doman",
             "covariate": "Kovariat",
-            "true_log_hr": "Sant log(HR)",
-            "estimated_log_hr": "Skattat log(HR)",
+            "true_log_hr": "Sant log(RK)",
+            "estimated_log_hr": "Skattat log(RK)",
             "abs_error": "Absolut fel",
             "truth_in_ci": "Sanning i KI",
         }
     )
-    show_cols = ["Doman", "Kovariat", "Sant log(HR)", "Skattat log(HR)", "Absolut fel", "Sanning i KI"]
+    show_cols = ["Doman", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
     for c in show_cols:
         if c not in table_df.columns:
             st.warning("Valideringstabellen saknar forvantade kolumner.")
@@ -201,15 +206,20 @@ def render() -> None:
     else:
         styled = table_df[show_cols].style.format(
             {
-                "Sant log(HR)": "{:.3f}",
-                "Skattat log(HR)": "{:.3f}",
+                "Sant log(RK)": "{:.3f}",
+                "Skattat log(RK)": "{:.3f}",
                 "Absolut fel": "{:.3f}",
             },
             na_rep="—",
         )
         # Apply row coloring based on original truth_in_ci column (now renamed)
         styled = styled.apply(
-            lambda r: ["background-color: #E8F5E9" if bool(r["Sanning i KI"]) else "background-color: #FFEBEE"] * len(r),
+            lambda r: [
+                f"background-color: {get_color('success_bg', theme)}"
+                if bool(r["Sanning i KI"])
+                else f"background-color: {get_color('danger_bg', theme)}"
+            ]
+            * len(r),
             axis=1,
         )
         st.dataframe(styled, use_container_width=True, hide_index=True)
@@ -220,12 +230,12 @@ def render() -> None:
         sens = _load_sensitivity()
     except Exception as e:
         st.warning(f"Sensitivitetsfil saknas eller kunde inte lasas: {e}")
-        return
+        st.stop()
 
     needed_cols = {"seed", "domain", "median_duration"}
     if not needed_cols.issubset(set(sens.columns)):
         st.warning("Sensitivitetsdata saknar forvantade kolumner.")
-        return
+        st.stop()
 
     sens = sens.copy()
     sens["seed"] = pd.to_numeric(sens["seed"], errors="coerce")
@@ -257,7 +267,7 @@ def render() -> None:
                 mode="markers",
                 marker=dict(size=9, color=color),
                 showlegend=False,
-                hovertemplate="Seed: %{x}<br>Median: %{y:.1f} man<extra></extra>",
+                hovertemplate="Fro: %{x}<br>Median: %{y:.1f} man<extra></extra>",
             ),
             row=1,
             col=i,
@@ -280,7 +290,7 @@ def render() -> None:
                 col=i,
             )
 
-        fig_s.update_xaxes(title_text="Seed", row=1, col=i)
+        fig_s.update_xaxes(title_text="Simuleringsfro", row=1, col=i)
 
     fig_s.update_layout(
         **template,
@@ -290,7 +300,19 @@ def render() -> None:
         margin=dict(l=50, r=20, t=60, b=50),
     )
 
-    st.plotly_chart(fig_s, use_container_width=True)
+    st.plotly_chart(
+        fig_s,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "sensitivitet",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
     st.caption(
         "Varje punkt representerar en oberoende simulering. Smal spridning innebar att resultaten ar stabila."
     )

@@ -15,22 +15,22 @@ from scripts.loader import load_all_domains
 _RAW = _Path(__file__).resolve().parents[2] / "data" / "raw"
 
 
-@st.cache_data
+@st.cache_data(show_spinner="Laddar SCB-data...")
 def _load_education() -> pd.DataFrame:
     return pd.read_csv(_RAW / "scb_education_levels.csv")
 
 
-@st.cache_data
+@st.cache_data(show_spinner="Laddar SCB-data...")
 def _load_divorce_age() -> pd.DataFrame:
     return pd.read_csv(_RAW / "scb_divorce_by_age.csv")
 
 
-@st.cache_data
+@st.cache_data(show_spinner="Laddar SCB-data...")
 def _load_monthly() -> pd.DataFrame:
     return pd.read_csv(_RAW / "scb_marriage_divorce_monthly.csv")
 
 
-@st.cache_data
+@st.cache_data(show_spinner="Laddar SCB-data...")
 def _load_duration() -> pd.DataFrame:
     return pd.read_csv(_RAW / "scb_marriage_duration.csv")
 
@@ -58,7 +58,7 @@ def render() -> None:
         sim = _load_simulated()
     except Exception as e:
         st.error(f"Kunde inte ladda simulerad data: {e}")
-        return
+        st.stop()
 
     if edu is not None:
         # SCB codes 1-6 -> four buckets matching simulated categories.
@@ -127,7 +127,19 @@ def render() -> None:
                 legend=dict(x=0.02, y=0.98),
             )
             fig_edu.update_yaxes(tickformat=".0%")
-            st.plotly_chart(fig_edu, use_container_width=True)
+            st.plotly_chart(
+                fig_edu,
+                use_container_width=True,
+                config={
+                    "toImageButtonOptions": {
+                        "format": "png",
+                        "filename": "utbildning_jamforelse",
+                        "height": 600,
+                        "width": 1000,
+                        "scale": 2,
+                    }
+                },
+            )
             st.caption(
                 "Kalla: SCB Utbildningsregistret (UF0506). Simuleringens utbildningsfordelning kalibrerad mot verkliga svenska proportioner."
             )
@@ -172,7 +184,19 @@ def render() -> None:
             height=480,
             margin=dict(l=70, r=20, t=50, b=50),
         )
-        st.plotly_chart(fig_hm, use_container_width=True)
+        st.plotly_chart(
+            fig_hm,
+            use_container_width=True,
+            config={
+                "toImageButtonOptions": {
+                    "format": "png",
+                    "filename": "skilsmassa_heatmap",
+                    "height": 600,
+                    "width": 1000,
+                    "scale": 2,
+                }
+            },
+        )
         st.caption(
             "Morkare farg innebar fler skilsmassor. Aldersgruppen 35-49 ar har konsekvent hogst skilsmassotal."
         )
@@ -223,7 +247,19 @@ def render() -> None:
             margin=dict(l=50, r=20, t=50, b=60),
             legend=dict(x=0.02, y=0.98),
         )
-        st.plotly_chart(fig_m, use_container_width=True)
+        st.plotly_chart(
+            fig_m,
+            use_container_width=True,
+            config={
+                "toImageButtonOptions": {
+                    "format": "png",
+                    "filename": "giftermal_manad",
+                    "height": 600,
+                    "width": 1000,
+                    "scale": 2,
+                }
+            },
+        )
 
     # --- Additional SCB charts: marriage duration ---
     st.subheader("Aktenskapets medelvaraktighet")
@@ -260,4 +296,16 @@ def render() -> None:
                 height=420,
                 margin=dict(l=50, r=20, t=50, b=50),
             )
-            st.plotly_chart(fig_d, use_container_width=True)
+            st.plotly_chart(
+                fig_d,
+                use_container_width=True,
+                config={
+                    "toImageButtonOptions": {
+                        "format": "png",
+                        "filename": "varaktighet_ar",
+                        "height": 600,
+                        "width": 1000,
+                        "scale": 2,
+                    }
+                },
+            )

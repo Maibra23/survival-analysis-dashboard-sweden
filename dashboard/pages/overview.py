@@ -61,7 +61,7 @@ def render() -> None:
         stats = _fit_km_all_domains()
     except Exception as e:
         st.error(f"Kunde inte ladda oversikt: {e}")
-        return
+        st.stop()
 
     # Metric cards
     cols = st.columns(3)
@@ -109,7 +109,19 @@ def render() -> None:
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
     )
     fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "oversikt_kurvor",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
     st.caption(
         "Overlevnadskurvor for tre svenska relationsdomaner. Klicka pa 'Overlevnadskurvor' i menyn for detaljerad analys."
     )

@@ -48,11 +48,18 @@ PAGES = {
     "Avancerad Analys": advanced_explorer,
 }
 
-st.sidebar.markdown("### Navigation")
+# Sidebar navigation (keep Swedish)
+st.sidebar.markdown("### Navigering")
 selected_page = st.sidebar.radio(
-    "Navigation",
+    "Navigering",
     list(PAGES.keys()),
     label_visibility="collapsed",
 )
+
+with st.sidebar.expander("Datakatalog"):
+    st.markdown("**Relationstyper:** romantisk_aktenskap, romantisk_samboskap, arbetsplats, vanskap")
+    st.markdown("**Tidsmatning:** manader fran relationsstart")
+    st.markdown("**Handelse:** 1 = relation avslutad, 0 = pagar")
+    st.markdown("**Kalla:** Simulerad data kalibrerad mot SCB")
 
 PAGES[selected_page].render()

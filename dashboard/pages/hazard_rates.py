@@ -66,6 +66,12 @@ def render() -> None:
 
     st.title("Riskfunktioner")
 
+    try:
+        _ = _load_data()
+    except (FileNotFoundError, ValueError):
+        st.error("Simulerad data saknas. Kor forst: python scripts/simulate_swedish.py")
+        st.stop()
+
     # Visual 4: Interpretation caption
     st.caption(
         "Riskfunktionen visar den omedelbara risken for upplosning vid varje "
@@ -88,10 +94,10 @@ def render() -> None:
 
     if not selected_domains:
         st.info("Valj minst en doman.")
-        return
+        st.stop()
 
     # Bandwidth slider
-    bandwidth = st.slider("Bandbredd (kernel smoothing)", 1.0, 20.0, 5.0, key="hz_bw")
+    bandwidth = st.slider("Bandbredd (karnutjamning)", 1.0, 20.0, 5.0, key="hz_bw")
 
     # Fit models
     domain_data = {}
@@ -213,4 +219,16 @@ def render() -> None:
         legend={"x": 0.65, "y": 0.95},
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "riskfunktion",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )

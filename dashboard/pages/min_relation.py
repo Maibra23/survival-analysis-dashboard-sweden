@@ -535,7 +535,7 @@ def _render_step3(theme: str) -> None:
         )
     except Exception as e:
         st.error(f"Modellfel: {e}")
-        return
+        st.stop()
 
     cond_prob = result["conditional_probability"]
     ci_lower = result["ci_lower"]
@@ -571,7 +571,19 @@ def _render_step3(theme: str) -> None:
     # --- Survival curve chart ---
     st.markdown('<div class="chart-container">', unsafe_allow_html=True)
     fig = _render_survival_chart(curve_df, theme, domain, duration)
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "min_relation",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
     st.markdown("</div>", unsafe_allow_html=True)
 
     # --- Risk factors ---

@@ -96,20 +96,21 @@ def render() -> None:
     domain = st.selectbox("Valj doman", ["romantisk", "arbetsplats", "vanskap"])
 
     try:
+        _ = _load_all()
         cox_model, cox_df, covariates = _fit_cox(domain)
     except Exception as e:
         st.error(f"Kunde inte anpassa modellen for vald doman: {e}")
-        return
+        st.stop()
 
     # -----------------------------
     # Section A: Forest Plot
     # -----------------------------
-    st.subheader("Riskkvotdiagram (Forest plot)")
+    st.subheader("Riskkvotdiagram")
     try:
         hr_df = compute_hazard_ratios(cox_model)
     except Exception as e:
         st.error(f"Kunde inte berakna riskkvoter: {e}")
-        return
+        st.stop()
 
     if hr_df is None or len(hr_df) == 0:
         st.warning("Inga riskkvoter kunde beraknas.")
@@ -140,7 +141,7 @@ def render() -> None:
                     width=0,
                     color=hex_to_rgba(get_color("text_tertiary", theme), 0.8),
                 ),
-                hovertemplate="HR: %{x:.3f}<extra></extra>",
+                hovertemplate="RK: %{x:.3f}<extra></extra>",
             )
         )
 
@@ -156,10 +157,22 @@ def render() -> None:
             **get_plotly_template(theme),
             height=max(360, 40 * len(labels)),
             margin=dict(l=180, r=30, t=30, b=40),
-            xaxis_title="Hazard ratio (HR)",
+            xaxis_title="Riskkvot (RK)",
             yaxis_title="",
         )
-        st.plotly_chart(fig_forest, use_container_width=True)
+        st.plotly_chart(
+            fig_forest,
+            use_container_width=True,
+            config={
+                "toImageButtonOptions": {
+                    "format": "png",
+                    "filename": "forest_plot",
+                    "height": 600,
+                    "width": 1000,
+                    "scale": 2,
+                }
+            },
+        )
 
     with st.expander("Vad visar detta?"):
         st.write(
@@ -195,7 +208,10 @@ def render() -> None:
         view = view[["Kovariat", "Schoenfeld p-varde", "Brutet?"]]
 
         styled = view.style.format({"Schoenfeld p-varde": "{:.4f}"}, na_rep="—").apply(
-            lambda r: ["background-color: #FFEBEE" if bool(r["Brutet?"]) else "" for _ in r],
+            lambda r: [
+                f"background-color: {get_color('danger_bg', theme)}" if bool(r["Brutet?"]) else ""
+                for _ in r
+            ],
             axis=1,
         )
         st.dataframe(styled, use_container_width=True, hide_index=True)
@@ -217,13 +233,14 @@ def render() -> None:
         ("LogNormal AFT", LogNormalAFTFitter()),
         ("LogLogistic AFT", LogLogisticAFTFitter()),
     ]
-    for name, model in models:
-        try:
-            model.fit(aft_df, duration_col="duration_months", event_col="event_observed")
-            aic = float(getattr(model, "AIC_", np.nan))
-        except Exception:
-            aic = np.nan
-        aic_rows.append({"modell": name, "aic": aic})
+    with st.spinner("Jamfor parametriska modeller..."):
+        for name, model in models:
+            try:
+                model.fit(aft_df, duration_col="duration_months", event_col="event_observed")
+                aic = float(getattr(model, "AIC_", np.nan))
+            except Exception:
+                aic = np.nan
+            aic_rows.append({"modell": name, "aic": aic})
 
     aic_df = pd.DataFrame(aic_rows)
     if aic_df["aic"].notna().sum() == 0:
@@ -251,7 +268,19 @@ def render() -> None:
             yaxis_title="AIC",
             xaxis_title="",
         )
-        st.plotly_chart(fig_aic, use_container_width=True)
+        st.plotly_chart(
+            fig_aic,
+            use_container_width=True,
+            config={
+                "toImageButtonOptions": {
+                    "format": "png",
+                    "filename": "aic_jamforelse",
+                    "height": 600,
+                    "width": 1000,
+                    "scale": 2,
+                }
+            },
+        )
         st.caption("Lagre AIC innebar battre anpassning.")
 
     # -----------------------------
@@ -285,14 +314,15 @@ def render() -> None:
             )
 
     try:
-        pred = predict_survival_curve(cox_model, covariate_dict)
+        with st.spinner("Beraknar prediktion..."):
+            pred = predict_survival_curve(cox_model, covariate_dict)
     except Exception as e:
         st.error(f"Kunde inte berakna predikterad kurva: {e}")
-        return
+        st.stop()
 
     if pred is None or len(pred) == 0:
         st.warning("Ingen predikterad kurva kunde visas.")
-        return
+        st.stop()
 
     pred = pred.replace([np.inf, -np.inf], np.nan).dropna(subset=["time", "survival_probability"])
     x = pred["time"].values
@@ -334,5 +364,17 @@ def render() -> None:
         yaxis_title="Overlevnad",
     )
     fig_pred.update_yaxes(range=[0, 1])
-    st.plotly_chart(fig_pred, use_container_width=True)
+    st.plotly_chart(
+        fig_pred,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "prediktion_kurva",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
     st.caption("Detta ar den ovillkorliga overlevnadskurvan fran tid noll.")

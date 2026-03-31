@@ -84,26 +84,15 @@ def _prepare_subgroup_df(domain: str, group_col: str) -> pd.DataFrame:
 
 
 def _palette(theme: str) -> list[str]:
-    if theme == "dark":
-        return [
-            "#63B3ED",
-            "#68D391",
-            "#FC8181",
-            "#F6AD55",
-            "#B794F4",
-            "#4FD1C5",
-            "#FBD38D",
-            "#9AE6B4",
-        ]
     return [
-        "#1B4F72",
-        "#117864",
-        "#A93226",
-        "#B9770E",
-        "#6C3483",
-        "#148F77",
-        "#7D6608",
-        "#1E8449",
+        get_color("romantic", theme),
+        get_color("workplace", theme),
+        get_color("friendship", theme),
+        get_color("accent", theme),
+        get_color("success_text", theme),
+        get_color("info_text", theme),
+        get_color("danger_text", theme),
+        get_color("text_secondary", theme),
     ]
 
 
@@ -148,25 +137,26 @@ def render() -> None:
         df = _prepare_subgroup_df(domain, group_col)
     except Exception as e:
         st.error(f"Kunde inte forbereda undergrupper: {e}")
-        return
+        st.stop()
 
     # Basic edge-case guard: need at least 2 groups
     groups = df[group_col].unique().tolist()
     if len(groups) < 2:
         st.info("Det finns bara en grupp i vald uppdelning, sa ingen jamforelse kan goras.")
-        return
+        st.stop()
 
     # Fit KM per group
     try:
-        km_by_group = fit_kaplan_meier_by_group(
-            df=df,
-            duration_col="duration_months",
-            event_col="event_observed",
-            group_col=group_col,
-        )
+        with st.spinner("Anpassar overlevnadsmodell..."):
+            km_by_group = fit_kaplan_meier_by_group(
+                df=df,
+                duration_col="duration_months",
+                event_col="event_observed",
+                group_col=group_col,
+            )
     except Exception as e:
         st.error(f"Kunde inte anpassa KM per grupp: {e}")
-        return
+        st.stop()
 
     template = get_plotly_template(theme)
     fig = go.Figure()
@@ -221,7 +211,19 @@ def render() -> None:
         legend={"x": 0.7, "y": 0.95},
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "undergrupp_km",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
 
     # Summary table: Grupp | N | Median (man) | 95% KI
     st.subheader("Sammanfattning")
@@ -249,16 +251,17 @@ def render() -> None:
 
     # Log-rank test and interpretation
     try:
-        lr = run_log_rank_test(
-            df=df,
-            duration_col="duration_months",
-            event_col="event_observed",
-            group_col=group_col,
-        )
-        p_value = float(lr["p_value"])
+        with st.spinner("Anpassar overlevnadsmodell..."):
+            lr = run_log_rank_test(
+                df=df,
+                duration_col="duration_months",
+                event_col="event_observed",
+                group_col=group_col,
+            )
+            p_value = float(lr["p_value"])
     except Exception as e:
         st.warning(f"Kunde inte berakna log-rank test: {e}")
-        return
+        st.stop()
 
     st.markdown(f"Log-rank p-varde: {p_value:.4f}")
 

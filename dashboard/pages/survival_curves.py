@@ -67,6 +67,12 @@ def render() -> None:
 
     st.title("Overlevnadskurvor")
 
+    try:
+        _ = _load_data()
+    except (FileNotFoundError, ValueError):
+        st.error("Simulerad data saknas. Kor forst: python scripts/simulate_swedish.py")
+        st.stop()
+
     # Domain selector
     domain_options = list(DOMAIN_CONFIG.keys())
     domain_labels = [DOMAIN_CONFIG[d]["label"] for d in domain_options]
@@ -81,7 +87,7 @@ def render() -> None:
 
     if not selected_domains:
         st.info("Valj minst en doman ovan.")
-        return
+        st.stop()
 
     # Fit models for selected domains
     domain_data = {}
@@ -185,7 +191,19 @@ def render() -> None:
         legend={"x": 0.7, "y": 0.95},
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={
+            "toImageButtonOptions": {
+                "format": "png",
+                "filename": "overlevnadskurva",
+                "height": 600,
+                "width": 1000,
+                "scale": 2,
+            }
+        },
+    )
 
     # --- Visual 2: Summary table with N and D ---
     st.subheader("Sammanfattning")
@@ -237,11 +255,14 @@ def render() -> None:
             else:
                 st.success("PH-antagandet uppfyllt for alla kovariater.")
 
-            st.dataframe(
-                ph["ph_test_results"][["covariate", "p_value", "violated"]],
-                use_container_width=True,
-                hide_index=True,
+            ph_view = ph["ph_test_results"][["covariate", "p_value", "violated"]].rename(
+                columns={
+                    "covariate": "Kovariat",
+                    "p_value": "p-varde",
+                    "violated": "Brutet?",
+                }
             )
+            st.dataframe(ph_view, use_container_width=True, hide_index=True)
 
     # --- Visual 3: Explanation expander ---
     with st.expander("Vad visar detta?"):
