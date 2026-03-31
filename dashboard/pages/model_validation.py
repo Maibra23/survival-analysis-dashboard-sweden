@@ -1,20 +1,296 @@
-"""Modellvalidering — Model fit diagnostics and true vs. estimated parameters."""
-
 import sys
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
 import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
-from dashboard.components.theme import (
-    get_plotly_template,
-    get_color,
-)
+import numpy as np
+from plotly.subplots import make_subplots
+
+from scripts.loader import load_all_domains
+from models.survival_models import fit_all_domains, validate_against_truth
 
 
-def render():
-    """Render the Modellvalidering page."""
+DOMAIN_LABELS = {
+    "romantisk": "Romantisk",
+    "arbetsplats": "Arbetsplats",
+    "vanskap": "Vanskap",
+}
+
+DOMAIN_TOKENS = {
+    "romantisk": "romantic",
+    "arbetsplats": "workplace",
+    "vanskap": "friendship",
+}
+
+
+@st.cache_resource(show_spinner="Anpassar modeller for alla domaner...")
+def _fit_all():
+    df_all = load_all_domains()
+    return fit_all_domains(df_all)
+
+
+@st.cache_data(show_spinner="Laddar sensitivisetsdata...")
+def _load_sensitivity() -> pd.DataFrame:
+    p = Path(__file__).resolve().parents[2] / "data" / "simulated" / "sensitivity_summary.csv"
+    return pd.read_csv(p)
+
+
+def _style_validation_rows(styler: pd.io.formats.style.Styler) -> pd.io.formats.style.Styler:
+    def row_style(row):
+        ok = bool(row.get("truth_in_ci", False))
+        bg = "#E8F5E9" if ok else "#FFEBEE"
+        return [f"background-color: {bg}"] * len(row)
+
+    return styler.apply(row_style, axis=1)
+
+
+def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Modellvalidering")
-    st.info("Denna sida ar under utveckling.")
+
+    try:
+        domain_results = _fit_all()
+        cox_models = {d: domain_results[d]["cox"] for d in domain_results}
+        validation_df = validate_against_truth(cox_models)
+    except Exception as e:
+        st.error(f"Kunde inte anpassa modeller eller skapa validering: {e}")
+        return
+
+    if validation_df is None or len(validation_df) == 0:
+        st.warning("Ingen valideringsdata kunde beraknas.")
+        return
+
+    # --- Visual 11: Coverage probability summary ---
+    total = int(len(validation_df))
+    covered = int(validation_df["truth_in_ci"].sum()) if "truth_in_ci" in validation_df.columns else 0
+    pct = (covered / total * 100) if total > 0 else 0.0
+
+    if pct > 85:
+        st.success(
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-konfidensintervallet."
+        )
+    elif pct > 70:
+        st.warning(
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom KI. Nagot lagre an forvantat."
+        )
+    else:
+        st.error(
+            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom KI. Modellen kan ha systematiska problem."
+        )
+
+    # --- Scatter: True vs estimated ---
+    scatter_df = validation_df.copy()
+    for col in ["true_log_hr", "estimated_log_hr", "estimated_ci_lower", "estimated_ci_upper"]:
+        if col in scatter_df.columns:
+            scatter_df[col] = pd.to_numeric(scatter_df[col], errors="coerce")
+    scatter_df = scatter_df.replace([np.inf, -np.inf], np.nan).dropna(
+        subset=["true_log_hr", "estimated_log_hr"]
+    )
+
+    if len(scatter_df) == 0:
+        st.warning("Det finns inga giltiga punkter for sant vs skattat-diagrammet.")
+    else:
+        template = get_plotly_template(theme)
+        fig = go.Figure()
+
+        # Determine bounds for diagonal
+        lo = float(
+            np.nanmin(
+                np.concatenate(
+                    [scatter_df["true_log_hr"].values, scatter_df["estimated_log_hr"].values]
+                )
+            )
+        )
+        hi = float(
+            np.nanmax(
+                np.concatenate(
+                    [scatter_df["true_log_hr"].values, scatter_df["estimated_log_hr"].values]
+                )
+            )
+        )
+        pad = 0.1 * max(1e-6, (hi - lo))
+        lo -= pad
+        hi += pad
+
+        # Domain-colored points with optional error bars
+        for domain, dlabel in DOMAIN_LABELS.items():
+            sub = scatter_df[scatter_df["domain"] == domain].copy()
+            if len(sub) == 0:
+                continue
+            color = get_color(DOMAIN_TOKENS[domain], theme)
+
+            yerr = None
+            if "estimated_ci_lower" in sub.columns and "estimated_ci_upper" in sub.columns:
+                sub = sub.dropna(subset=["estimated_ci_lower", "estimated_ci_upper"], how="any")
+                if len(sub) > 0:
+                    yerr = dict(
+                        type="data",
+                        symmetric=False,
+                        array=(sub["estimated_ci_upper"] - sub["estimated_log_hr"]).clip(lower=0).values,
+                        arrayminus=(sub["estimated_log_hr"] - sub["estimated_ci_lower"]).clip(lower=0).values,
+                        thickness=1,
+                        width=0,
+                        color=hex_to_rgba(color, 0.5),
+                    )
+
+            fig.add_trace(
+                go.Scatter(
+                    x=sub["true_log_hr"],
+                    y=sub["estimated_log_hr"],
+                    mode="markers",
+                    name=dlabel,
+                    marker=dict(size=9, color=color, line=dict(width=0)),
+                    error_y=yerr,
+                    hovertemplate=(
+                        "Doman: %{fullData.name}<br>"
+                        "Kovariat: %{customdata[0]}<br>"
+                        "Sant: %{x:.3f}<br>"
+                        "Skattat: %{y:.3f}<extra></extra>"
+                    ),
+                    customdata=np.stack([sub["covariate"].astype(str).values], axis=1),
+                )
+            )
+
+        # Diagonal reference line
+        fig.add_trace(
+            go.Scatter(
+                x=[lo, hi],
+                y=[lo, hi],
+                mode="lines",
+                name="Perfekt overensstammelse",
+                line=dict(color=get_color("text_tertiary", theme), dash="dot", width=1.5),
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+        fig.update_layout(
+            **template,
+            title="Sant vs skattat log(HR)",
+            xaxis_title="Sant log(HR)",
+            yaxis_title="Skattat log(HR)",
+            height=420,
+            margin=dict(l=50, r=20, t=50, b=50),
+            legend=dict(x=0.02, y=0.98),
+        )
+        fig.update_xaxes(range=[lo, hi])
+        fig.update_yaxes(range=[lo, hi])
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    # --- Styled validation table ---
+    table_df = validation_df.copy()
+    table_df = table_df.rename(
+        columns={
+            "domain": "Doman",
+            "covariate": "Kovariat",
+            "true_log_hr": "Sant log(HR)",
+            "estimated_log_hr": "Skattat log(HR)",
+            "abs_error": "Absolut fel",
+            "truth_in_ci": "Sanning i KI",
+        }
+    )
+    show_cols = ["Doman", "Kovariat", "Sant log(HR)", "Skattat log(HR)", "Absolut fel", "Sanning i KI"]
+    for c in show_cols:
+        if c not in table_df.columns:
+            st.warning("Valideringstabellen saknar forvantade kolumner.")
+            break
+    else:
+        styled = table_df[show_cols].style.format(
+            {
+                "Sant log(HR)": "{:.3f}",
+                "Skattat log(HR)": "{:.3f}",
+                "Absolut fel": "{:.3f}",
+            },
+            na_rep="—",
+        )
+        # Apply row coloring based on original truth_in_ci column (now renamed)
+        styled = styled.apply(
+            lambda r: ["background-color: #E8F5E9" if bool(r["Sanning i KI"]) else "background-color: #FFEBEE"] * len(r),
+            axis=1,
+        )
+        st.dataframe(styled, use_container_width=True, hide_index=True)
+
+    # --- Visual 12: Sensitivity strip plot ---
+    st.subheader("Sensitivitetsanalys")
+    try:
+        sens = _load_sensitivity()
+    except Exception as e:
+        st.warning(f"Sensitivitetsfil saknas eller kunde inte lasas: {e}")
+        return
+
+    needed_cols = {"seed", "domain", "median_duration"}
+    if not needed_cols.issubset(set(sens.columns)):
+        st.warning("Sensitivitetsdata saknar forvantade kolumner.")
+        return
+
+    sens = sens.copy()
+    sens["seed"] = pd.to_numeric(sens["seed"], errors="coerce")
+    sens["median_duration"] = pd.to_numeric(sens["median_duration"], errors="coerce")
+    sens = sens.dropna(subset=["seed", "domain", "median_duration"])
+
+    fig_s = make_subplots(
+        rows=1,
+        cols=3,
+        shared_yaxes=True,
+        subplot_titles=[DOMAIN_LABELS["romantisk"], DOMAIN_LABELS["arbetsplats"], DOMAIN_LABELS["vanskap"]],
+    )
+
+    template = get_plotly_template(theme)
+    domains = ["romantisk", "arbetsplats", "vanskap"]
+    for i, domain in enumerate(domains, start=1):
+        sub = sens[sens["domain"] == domain].copy()
+        if len(sub) == 0:
+            continue
+        color = get_color(DOMAIN_TOKENS[domain], theme)
+
+        # Dots per seed (jitter x around each seed index position)
+        sub = sub.sort_values("seed")
+        x = sub["seed"].astype(int).astype(str)
+        fig_s.add_trace(
+            go.Scatter(
+                x=x,
+                y=sub["median_duration"],
+                mode="markers",
+                marker=dict(size=9, color=color),
+                showlegend=False,
+                hovertemplate="Seed: %{x}<br>Median: %{y:.1f} man<extra></extra>",
+            ),
+            row=1,
+            col=i,
+        )
+
+        # Horizontal line at seed=42 value
+        ref = sub[sub["seed"] == 42]
+        if len(ref) > 0:
+            yref = float(ref["median_duration"].iloc[0])
+            fig_s.add_trace(
+                go.Scatter(
+                    x=list(x.unique()),
+                    y=[yref] * len(x.unique()),
+                    mode="lines",
+                    line=dict(color=hex_to_rgba(color, 0.6), dash="dot", width=2),
+                    showlegend=False,
+                    hoverinfo="skip",
+                ),
+                row=1,
+                col=i,
+            )
+
+        fig_s.update_xaxes(title_text="Seed", row=1, col=i)
+
+    fig_s.update_layout(
+        **template,
+        title="Stabilitet over 5 simuleringar",
+        yaxis_title="Median varaktighet (manader)",
+        height=420,
+        margin=dict(l=50, r=20, t=60, b=50),
+    )
+
+    st.plotly_chart(fig_s, use_container_width=True)
+    st.caption(
+        "Varje punkt representerar en oberoende simulering. Smal spridning innebar att resultaten ar stabila."
+    )

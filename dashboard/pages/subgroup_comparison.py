@@ -1,20 +1,279 @@
-"""Subgruppsjamforelse — Stratified survival comparison across covariates."""
-
 import sys
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
 import streamlit as st
+import plotly.graph_objects as go
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from scripts.loader import load_all_domains
+from models.survival_models import _prepare_domain_df, get_domain_covariates
 
-from dashboard.components.theme import (
-    get_plotly_template,
-    get_color,
-)
+import numpy as np
+import pandas as pd
+
+from models.survival_models import fit_kaplan_meier_by_group, run_log_rank_test
 
 
-def render():
-    """Render the Undergruppsjamforelse page."""
+SUBGROUP_VARS = {
+    "romantisk": {
+        "Regiontyp": "region_type",
+        "Samkonat par": "same_sex_couple",
+        "Giftesordning": "marriage_order",
+        "Utrikes fodd": "foreign_born_either",
+    },
+    "arbetsplats": {
+        "Sektor": "sector",
+        "Foretagsstorlek": "company_size",
+        "Anstallningsform": "contract_type",
+    },
+    "vanskap": {
+        "Geografisk narhet": "geographic_proximity",
+        "Hur ni blev vanner": "friendship_origin",
+    },
+}
+
+
+DOMAIN_OPTIONS = ["romantisk", "arbetsplats", "vanskap"]
+
+
+def _filter_domain_raw(df_all: pd.DataFrame, domain: str) -> pd.DataFrame:
+    if domain == "romantisk":
+        mask = df_all["relationship_type"].astype(str).str.startswith("romantisk_")
+    elif domain == "arbetsplats":
+        mask = df_all["relationship_type"] == "arbetsplats"
+    elif domain == "vanskap":
+        mask = df_all["relationship_type"] == "vanskap"
+    else:
+        raise ValueError(f"Okand doman: {domain}")
+    return df_all.loc[mask].copy()
+
+
+@st.cache_data(show_spinner="Laddar data...")
+def _load_all() -> pd.DataFrame:
+    return load_all_domains()
+
+
+@st.cache_data(show_spinner="Forbereder undergrupper...")
+def _prepare_subgroup_df(domain: str, group_col: str) -> pd.DataFrame:
+    df_all = _load_all()
+    df_raw = _filter_domain_raw(df_all, domain).reset_index(drop=True)
+
+    if len(df_raw) == 0:
+        raise ValueError(f"Inga rader hittades for doman '{domain}'")
+    if group_col not in df_raw.columns:
+        raise ValueError(f"Kolumnen '{group_col}' saknas i datan for vald doman.")
+
+    # Canonical survival/covariate frame (stable across dashboard)
+    _, _, cox_df = _prepare_domain_df(df_all, domain)
+    cox_df = cox_df.reset_index(drop=True)
+
+    if len(cox_df) != len(df_raw):
+        raise ValueError(
+            "Datafel: antal rader matchar inte mellan forberedd modell-data och radatan. "
+            f"(cox_df={len(cox_df)}, raw={len(df_raw)})"
+        )
+
+    merged = cox_df.copy()
+    merged[group_col] = df_raw[group_col].astype(str)
+
+    merged = merged.replace([np.inf, -np.inf], np.nan).dropna(
+        subset=["duration_months", "event_observed", group_col]
+    )
+    merged = merged[merged["duration_months"] >= 0]
+
+    return merged.reset_index(drop=True)
+
+
+def _palette(theme: str) -> list[str]:
+    if theme == "dark":
+        return [
+            "#63B3ED",
+            "#68D391",
+            "#FC8181",
+            "#F6AD55",
+            "#B794F4",
+            "#4FD1C5",
+            "#FBD38D",
+            "#9AE6B4",
+        ]
+    return [
+        "#1B4F72",
+        "#117864",
+        "#A93226",
+        "#B9770E",
+        "#6C3483",
+        "#148F77",
+        "#7D6608",
+        "#1E8449",
+    ]
+
+
+def _first_time_at_or_below(values: np.ndarray, times: np.ndarray, threshold: float) -> float:
+    if len(values) == 0:
+        return float("nan")
+    idx = np.where(values <= threshold)[0]
+    if len(idx) == 0:
+        return float("nan")
+    return float(times[int(idx[0])])
+
+
+def _median_and_ci_months(kmf) -> tuple[float, float, float]:
+    median = float(kmf.median_survival_time_) if np.isfinite(kmf.median_survival_time_) else float("nan")
+
+    ci = getattr(kmf, "confidence_interval_survival_function_", None)
+    if ci is None or len(ci) == 0:
+        return median, float("nan"), float("nan")
+
+    # lifelines returns a DataFrame indexed by time; take first/second column defensively
+    times = ci.index.values.astype(float)
+    lower = ci.iloc[:, 0].values.astype(float)
+    upper = ci.iloc[:, 1].values.astype(float)
+
+    # Median CI approximation:
+    # - lower bound of median time: when the UPPER survival crosses 0.5
+    # - upper bound of median time: when the LOWER survival crosses 0.5
+    median_lower = _first_time_at_or_below(upper, times, 0.5)
+    median_upper = _first_time_at_or_below(lower, times, 0.5)
+    return median, median_lower, median_upper
+
+
+def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Undergruppsjamforelse")
-    st.info("Denna sida ar under utveckling.")
+
+    domain = st.selectbox("Valj doman", DOMAIN_OPTIONS)
+    group_label = st.selectbox("Jamfor efter", list(SUBGROUP_VARS[domain].keys()))
+    group_col = SUBGROUP_VARS[domain][group_label]
+
+    try:
+        df = _prepare_subgroup_df(domain, group_col)
+    except Exception as e:
+        st.error(f"Kunde inte forbereda undergrupper: {e}")
+        return
+
+    # Basic edge-case guard: need at least 2 groups
+    groups = df[group_col].unique().tolist()
+    if len(groups) < 2:
+        st.info("Det finns bara en grupp i vald uppdelning, sa ingen jamforelse kan goras.")
+        return
+
+    # Fit KM per group
+    try:
+        km_by_group = fit_kaplan_meier_by_group(
+            df=df,
+            duration_col="duration_months",
+            event_col="event_observed",
+            group_col=group_col,
+        )
+    except Exception as e:
+        st.error(f"Kunde inte anpassa KM per grupp: {e}")
+        return
+
+    template = get_plotly_template(theme)
+    fig = go.Figure()
+    palette = _palette(theme)
+    ci_opacity = 0.12 if theme == "dark" else 0.08
+
+    # Keep stable ordering (fit_kaplan_meier_by_group uses unique order)
+    group_names = list(km_by_group.keys())
+
+    for i, g in enumerate(group_names):
+        kmf = km_by_group[g]
+        color = palette[i % len(palette)]
+
+        timeline = kmf.timeline
+        sf = kmf.survival_function_at_times(timeline).values
+        ci = kmf.confidence_interval_survival_function_
+        ci_lower = ci.iloc[:, 0].values
+        ci_upper = ci.iloc[:, 1].values
+
+        # CI band
+        fig.add_trace(
+            go.Scatter(
+                x=list(timeline) + list(timeline[::-1]),
+                y=list(ci_upper) + list(ci_lower[::-1]),
+                fill="toself",
+                fillcolor=hex_to_rgba(color, ci_opacity),
+                line={"width": 0},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+
+        # KM curve
+        fig.add_trace(
+            go.Scatter(
+                x=timeline,
+                y=sf,
+                mode="lines",
+                name=str(g),
+                line={"color": color, "width": 2},
+                hovertemplate="Grupp: %{fullData.name}<br>Tid: %{x:.0f} man<br>S(t): %{y:.3f}<extra></extra>",
+            )
+        )
+
+    fig.update_layout(
+        **template,
+        xaxis_title="Tid (manader)",
+        yaxis_title="Overlevnadssannolikhet",
+        yaxis_range=[0, 1.05],
+        height=450,
+        margin={"l": 50, "r": 20, "t": 30, "b": 50},
+        legend={"x": 0.7, "y": 0.95},
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    # Summary table: Grupp | N | Median (man) | 95% KI
+    st.subheader("Sammanfattning")
+    table_rows = []
+
+    for g in group_names:
+        kmf = km_by_group[g]
+        n = int((df[group_col] == g).sum())
+        median, med_lo, med_hi = _median_and_ci_months(kmf)
+
+        ki = "—"
+        if np.isfinite(med_lo) and np.isfinite(med_hi):
+            ki = f"{med_lo:.0f}–{med_hi:.0f}"
+
+        table_rows.append(
+            {
+                "Grupp": str(g),
+                "N": f"{n:,}",
+                "Median (man)": f"{median:.0f}" if np.isfinite(median) else "—",
+                "95% KI": ki,
+            }
+        )
+
+    st.table(table_rows)
+
+    # Log-rank test and interpretation
+    try:
+        lr = run_log_rank_test(
+            df=df,
+            duration_col="duration_months",
+            event_col="event_observed",
+            group_col=group_col,
+        )
+        p_value = float(lr["p_value"])
+    except Exception as e:
+        st.warning(f"Kunde inte berakna log-rank test: {e}")
+        return
+
+    st.markdown(f"Log-rank p-varde: {p_value:.4f}")
+
+    # Median difference: align with the two groups that run_log_rank_test uses (first two unique values)
+    raw_unique = df[group_col].unique().tolist()
+    g1 = str(raw_unique[0])
+    g2 = str(raw_unique[1])
+    m1 = km_by_group.get(g1).median_survival_time_ if g1 in km_by_group else float("nan")
+    m2 = km_by_group.get(g2).median_survival_time_ if g2 in km_by_group else float("nan")
+    if np.isfinite(m1) and np.isfinite(m2):
+        st.markdown(f"Skillnad i median overlevnad: {abs(m2 - m1):.0f} manader")
+    else:
+        st.markdown("Skillnad i median overlevnad: —")
+
+    if p_value < 0.05:
+        st.success("Statistiskt signifikant skillnad")
+    else:
+        st.info("Ingen signifikant skillnad pavisad")
