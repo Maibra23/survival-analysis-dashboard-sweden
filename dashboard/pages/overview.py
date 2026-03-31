@@ -1,20 +1,127 @@
-"""Oversikt — Summary metrics across all domains."""
-
 import sys
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
 import streamlit as st
+import plotly.graph_objects as go
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
-from dashboard.components.theme import (
-    get_plotly_template,
-    get_color,
-)
+import numpy as np
+
+from scripts.loader import load_all_domains
+from models.survival_models import _prepare_domain_df, fit_kaplan_meier
 
 
-def render():
-    """Render the Oversikt page."""
+DOMAIN_CONFIG = {
+    "romantisk": {"label": "Romantisk", "token": "romantic"},
+    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
+    "vanskap": {"label": "Vanskap", "token": "friendship"},
+}
+
+
+@st.cache_data(show_spinner="Laddar data...")
+def _load_all():
+    return load_all_domains()
+
+
+@st.cache_resource(show_spinner="Anpassar overlevnadskurvor...")
+def _fit_km_all_domains():
+    df_all = _load_all()
+    results = {}
+    for domain in ["romantisk", "arbetsplats", "vanskap"]:
+        T, E, _cox_df = _prepare_domain_df(df_all, domain)
+        kmf = fit_kaplan_meier(T, E, label=domain)
+        n = int(len(T))
+        events = int(np.asarray(E).sum())
+        median = float(kmf.median_survival_time_) if kmf.median_survival_time_ is not None else np.nan
+        results[domain] = {
+            "kmf": kmf,
+            "n": n,
+            "events": events,
+            "event_rate": (events / n) if n > 0 else np.nan,
+            "median": median,
+        }
+    return results
+
+
+def _fmt_median_months(x: float) -> str:
+    if x is None or (isinstance(x, float) and (np.isnan(x) or np.isinf(x))):
+        return "—"
+    if float(x) >= 1000:
+        return "—"
+    if abs(float(x) - round(float(x))) < 1e-9:
+        return f"{int(round(float(x)))}"
+    return f"{float(x):.1f}"
+
+
+def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Oversikt")
-    st.info("Denna sida ar under utveckling.")
+
+    try:
+        stats = _fit_km_all_domains()
+    except Exception as e:
+        st.error(f"Kunde inte ladda oversikt: {e}")
+        return
+
+    # Metric cards
+    cols = st.columns(3)
+    for i, domain in enumerate(["romantisk", "arbetsplats", "vanskap"]):
+        d = stats.get(domain, {})
+        label = DOMAIN_CONFIG[domain]["label"]
+        n = d.get("n", 0)
+        median = d.get("median", np.nan)
+        event_rate = d.get("event_rate", np.nan)
+
+        with cols[i]:
+            st.markdown(f"### {label}")
+            st.metric("N", f"{n:,}")
+            st.metric("Median (man)", _fmt_median_months(median))
+            st.metric(
+                "Eventfrekvens",
+                "—" if (event_rate is None or np.isnan(event_rate)) else f"{event_rate*100:.1f}%",
+            )
+
+    # Hero chart (Visual 15): 3 clean KM curves, no CI bands.
+    fig = go.Figure()
+    for domain in ["romantisk", "arbetsplats", "vanskap"]:
+        kmf = stats[domain]["kmf"]
+        sf = kmf.survival_function_
+        x = sf.index.values
+        y = sf.iloc[:, 0].values
+        color = get_color(DOMAIN_CONFIG[domain]["token"], theme)
+        fig.add_trace(
+            go.Scatter(
+                x=x,
+                y=y,
+                mode="lines",
+                name=DOMAIN_CONFIG[domain]["label"],
+                line=dict(color=color, width=2.5),
+                hovertemplate="%{x:.0f} man<br>%{y:.3f}<extra></extra>",
+            )
+        )
+
+    fig.update_layout(
+        **get_plotly_template(theme),
+        height=300,
+        margin=dict(l=20, r=20, t=10, b=20),
+        xaxis_title="Manader",
+        yaxis_title="Overlevnad",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
+    )
+    fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption(
+        "Overlevnadskurvor for tre svenska relationsdomaner. Klicka pa 'Overlevnadskurvor' i menyn for detaljerad analys."
+    )
+
+    # Data scale summary (Visual 16)
+    total_n = len(_load_all())
+    st.markdown(
+        f"Baserat pa **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik."
+    )
+
+    # CTA
+    if st.button("Testa din relation", type="primary"):
+        # The app uses a sidebar radio without an explicit key; Streamlit typically keys it by label.
+        # Setting this session value makes the navigation jump in most Streamlit versions.
+        st.session_state["Navigation"] = "Min Relation"
