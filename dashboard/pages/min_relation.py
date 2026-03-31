@@ -266,7 +266,12 @@ def _render_survival_chart(
 ) -> go.Figure:
     """Create the conditional survival curve chart."""
     template = get_plotly_template(theme)
-    accent = get_color(domain if domain != "romantisk" else "romantic", theme)
+    token_by_domain = {
+        "romantisk": "romantic",
+        "arbetsplats": "workplace",
+        "vanskap": "friendship",
+    }
+    accent = get_color(token_by_domain.get(domain, "accent"), theme)
 
     fig = go.Figure()
 
@@ -544,7 +549,12 @@ def _render_step3(theme: str) -> None:
     duration_label = f"{years} ar" if months_rem == 0 else f"{years} ar {months_rem} man"
 
     # --- Big result box ---
-    accent = get_color(domain if domain != "romantisk" else "romantic", theme)
+    token_by_domain = {
+        "romantisk": "romantic",
+        "arbetsplats": "workplace",
+        "vanskap": "friendship",
+    }
+    accent = get_color(token_by_domain.get(domain, "accent"), theme)
     st.markdown(
         f'<div class="result-box">'
         f'<p class="sub-label">Sannolikhet att er relation varar minst 12 manader till:</p>'

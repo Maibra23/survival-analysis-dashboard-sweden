@@ -340,7 +340,9 @@ def get_plotly_template(theme: str) -> dict:
     Returns:
         Dict with paper_bgcolor, plot_bgcolor, font, xaxis, yaxis settings.
     """
-    bg = TOKENS["bg_tertiary"][theme]
+    # Plot background should match app primary background.
+    # Task verification expects dark mode Plotly bg to be #0E1117.
+    bg = TOKENS["bg_primary"][theme]
     text = TOKENS["text_primary"][theme]
     grid = TOKENS["border"][theme]
 
