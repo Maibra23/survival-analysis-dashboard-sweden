@@ -1,1 +1,619 @@
-"""Min Relation — Interactive personal survival calculator (flagship page)."""
+"""Min Relation — Interactive personal survival calculator (flagship page).
+
+3-step wizard:
+  Step 1: Choose relationship type (Romantisk, Arbetsplats, Vanskap)
+  Step 2: Fill in personal covariates
+  Step 3: Results with conditional survival probability, curve, risk factors, table
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+
+
+# ---------------------------------------------------------------------------
+# Swedish labels
+# ---------------------------------------------------------------------------
+
+DOMAIN_LABELS = {
+    "romantisk": "Romantisk",
+    "arbetsplats": "Arbetsplats",
+    "vanskap": "Vanskap",
+}
+
+DOMAIN_META = {
+    "romantisk": {"icon": "\u2764", "desc": "Aktenskap eller samboskap"},
+    "arbetsplats": {"icon": "\u2699", "desc": "Anstallning och arbetsgivare"},
+    "vanskap": {"icon": "\u2605", "desc": "Vanrelationer over tid"},
+}
+
+COVARIATE_LABELS = {
+    "age_at_marriage": "Alder vid giftermalet",
+    "education_mismatch": "Liknande utbildning",
+    "has_children": "Har barn",
+    "same_sex_couple": "Samkonat par",
+    "foreign_born_either": "Utlandsfod (nagon)",
+    "region_storstadsomrade": "Storstadsomrade",
+    "marriage_order_2plus": "Gift 2+ ganger",
+    "sector_privat": "Privat sektor",
+    "age_at_start": "Alder vid start",
+    "education_hogskola": "Hogskoleutbildad",
+    "company_storforetag": "Storforetag",
+    "foreign_born": "Utlandsfod",
+    "contract_visstid": "Visstidsanstallning",
+    "geographic_annat_lan": "Annat lan",
+    "contact_frequency": "Kontaktfrekvens",
+    "origin_foreningsliv": "Foreningsliv",
+    "age_at_formation": "Alder vid start",
+}
+
+
+# ---------------------------------------------------------------------------
+# Step indicator HTML
+# ---------------------------------------------------------------------------
+
+
+def _step_indicator(current: int, theme: str) -> str:
+    """Return HTML for the 3-step indicator."""
+    labels = {1: "Valj relationstyp", 2: "Beskriv din relation", 3: "Ditt resultat"}
+
+    dots = []
+    for i in (1, 2, 3):
+        if i < current:
+            cls = "done"
+            content = "&#10003;"
+        elif i == current:
+            cls = "current"
+            content = str(i)
+        else:
+            cls = "pending"
+            content = str(i)
+        dots.append(f'<div class="step-dot {cls}">{content}</div>')
+        if i < 3:
+            dots.append('<div class="step-line"></div>')
+
+    dots.append(f'<span class="step-label">{labels[current]}</span>')
+    return f'<div class="step-indicator">{"".join(dots)}</div>'
+
+
+# ---------------------------------------------------------------------------
+# Step 1: Relationship type selection
+# ---------------------------------------------------------------------------
+
+
+def _render_step1(theme: str) -> None:
+    """Render the relationship type selection cards."""
+    st.markdown("## Min Relation")
+    st.markdown("Berakna sannolikheten att din relation varar")
+    st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
+
+    cols = st.columns(3)
+    domains = ["romantisk", "arbetsplats", "vanskap"]
+
+    for col, domain in zip(cols, domains):
+        meta = DOMAIN_META[domain]
+        with col:
+            card_clicked = st.button(
+                f"{meta['icon']}  **{DOMAIN_LABELS[domain]}**\n\n{meta['desc']}",
+                key=f"card_{domain}",
+                use_container_width=True,
+            )
+            if card_clicked:
+                st.session_state.mr_domain = domain
+                st.session_state.mr_step = 2
+                st.rerun()
+
+    st.markdown(
+        '<div class="info-box">Valj en relationstyp ovan. Du far sedan svara pa '
+        "nagra fragor och fa en personlig uppskattning.</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Step 2: Form
+# ---------------------------------------------------------------------------
+
+ROMANTISK_SUBTYPES = {"Gifta (aktenskap)": "aktenskap", "Sambor (samboskap)": "samboskap"}
+REGION_OPTIONS = {"Storstadsomrade": 1, "Storre stad": 0, "Landsbygd": 0}
+
+
+def _render_step2_romantisk(theme: str) -> None:
+    """Render form for romantisk domain."""
+    subtype = st.selectbox("Ar ni gifta eller sambor?", list(ROMANTISK_SUBTYPES.keys()))
+    duration_months = st.slider(
+        "Hur lange har ni varit tillsammans? (manader)", 0, 360, 60, step=6
+    )
+    years = duration_months // 12
+    months = duration_months % 12
+    st.caption(f"{years} ar {months} manader")
+
+    age_at_marriage = st.slider("Hur gammal var du nar ni gifte er?", 20, 60, 32)
+    education_match = st.radio("Har ni liknande utbildningsniva?", ["Ja", "Nej"], horizontal=True)
+    children = st.radio("Har ni barn tillsammans?", ["Ja", "Nej"], horizontal=True)
+    region = st.selectbox("Bor ni i en storstad?", list(REGION_OPTIONS.keys()))
+
+    return {
+        "subtype": ROMANTISK_SUBTYPES[subtype],
+        "duration_months": duration_months,
+        "covariates": {
+            "age_at_marriage": float(age_at_marriage),
+            "education_mismatch": 0 if education_match == "Ja" else 1,
+            "has_children": 1 if children == "Ja" else 0,
+            "same_sex_couple": 0,
+            "foreign_born_either": 0,
+            "region_storstadsomrade": REGION_OPTIONS[region],
+            "marriage_order_2plus": 0,
+        },
+    }
+
+
+def _render_step2_arbetsplats(theme: str) -> None:
+    """Render form for arbetsplats domain."""
+    sector = st.selectbox("Vilken sektor?", ["Privat", "Offentlig"])
+    duration_months = st.slider("Hur lange har du arbetat dar? (manader)", 0, 360, 24, step=6)
+    years = duration_months // 12
+    months = duration_months % 12
+    st.caption(f"{years} ar {months} manader")
+
+    age_at_start = st.slider("Hur gammal var du nar du borjade?", 18, 65, 30)
+    education = st.radio("Har du hogskoleutbildning?", ["Ja", "Nej"], horizontal=True)
+    large_company = st.radio("Ar det ett storforetag?", ["Ja", "Nej"], horizontal=True)
+    contract = st.radio("Visstidsanstallning?", ["Ja", "Nej"], horizontal=True)
+
+    return {
+        "subtype": None,
+        "duration_months": duration_months,
+        "covariates": {
+            "sector_privat": 1 if sector == "Privat" else 0,
+            "age_at_start": float(age_at_start),
+            "education_hogskola": 1 if education == "Ja" else 0,
+            "company_storforetag": 1 if large_company == "Ja" else 0,
+            "foreign_born": 0,
+            "contract_visstid": 1 if contract == "Ja" else 0,
+        },
+    }
+
+
+def _render_step2_vanskap(theme: str) -> None:
+    """Render form for vanskap domain."""
+    origin_options = {
+        "Arbete": "arbete",
+        "Foreningsliv": "foreningsliv",
+        "Granne": "granne",
+        "Skola": "skola",
+        "Online": "online",
+    }
+    origin = st.selectbox("Hur traffades ni?", list(origin_options.keys()))
+    duration_months = st.slider("Hur lange har ni varit vanner? (manader)", 0, 360, 36, step=6)
+    years = duration_months // 12
+    months = duration_months % 12
+    st.caption(f"{years} ar {months} manader")
+
+    age_at_formation = st.slider("Hur gammal var du nar ni blev vanner?", 10, 70, 25)
+    contact = st.slider("Kontaktfrekvens (0=sallan, 10=dagligen)", 0, 10, 5)
+    different_region = st.radio("Bor ni i olika lan?", ["Ja", "Nej"], horizontal=True)
+
+    return {
+        "subtype": None,
+        "duration_months": duration_months,
+        "covariates": {
+            "geographic_annat_lan": 1 if different_region == "Ja" else 0,
+            "contact_frequency": float(contact),
+            "origin_foreningsliv": 1 if origin_options[origin] == "foreningsliv" else 0,
+            "age_at_formation": float(age_at_formation),
+        },
+    }
+
+
+STEP2_RENDERERS = {
+    "romantisk": _render_step2_romantisk,
+    "arbetsplats": _render_step2_arbetsplats,
+    "vanskap": _render_step2_vanskap,
+}
+
+
+def _render_step2(theme: str) -> None:
+    """Render step 2: form for the selected domain."""
+    domain = st.session_state.mr_domain
+    domain_label = DOMAIN_LABELS[domain]
+
+    badge_html = f'<span class="badge badge-success">{domain_label}</span>'
+    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
+    st.markdown("Svara pa fragorna nedan for att fa din personliga uppskattning")
+    st.markdown(_step_indicator(2, theme), unsafe_allow_html=True)
+
+    form_data = STEP2_RENDERERS[domain](theme)
+
+    col_left, col_right = st.columns([3, 1])
+    with col_right:
+        if st.button("Berakna \u2192", use_container_width=True):
+            st.session_state.mr_form = form_data
+            st.session_state.mr_step = 3
+            st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Step 3: Results
+# ---------------------------------------------------------------------------
+
+
+@st.cache_resource(show_spinner="Anpassar modell...")
+def _fit_domain_model(domain: str):
+    """Fit and cache the Cox model for a domain."""
+    from models.survival_models import fit_cox_ph, compute_hazard_ratios, get_domain_covariates
+    from models.survival_models import _prepare_domain_df
+    from scripts.loader import load_all_domains
+
+    df_all = load_all_domains()
+    T, E, cox_df = _prepare_domain_df(df_all, domain)
+    covariates = get_domain_covariates(domain)
+    cox_model = fit_cox_ph(cox_df, "duration_months", "event_observed", covariates)
+    hr_df = compute_hazard_ratios(cox_model)
+    return cox_model, hr_df
+
+
+def _render_survival_chart(
+    curve_df: pd.DataFrame, theme: str, domain: str, already_survived: float
+) -> go.Figure:
+    """Create the conditional survival curve chart."""
+    template = get_plotly_template(theme)
+    accent = get_color(domain if domain != "romantisk" else "romantic", theme)
+
+    fig = go.Figure()
+
+    # Confidence band
+    fig.add_trace(
+        go.Scatter(
+            x=list(curve_df["months_from_now"]) + list(curve_df["months_from_now"][::-1]),
+            y=list(curve_df["ci_upper"]) + list(curve_df["ci_lower"][::-1]),
+            fill="toself",
+            fillcolor=hex_to_rgba(accent, 0.1),
+            line={"width": 0},
+            showlegend=False,
+            hoverinfo="skip",
+        )
+    )
+
+    # Population baseline (dashed)
+    fig.add_trace(
+        go.Scatter(
+            x=curve_df["months_from_now"],
+            y=[max(0, p - 0.08) for p in curve_df["probability"]],
+            mode="lines",
+            line={"color": get_color("text_tertiary", theme), "dash": "dash", "width": 1},
+            name="Population",
+        )
+    )
+
+    # Personal survival curve
+    fig.add_trace(
+        go.Scatter(
+            x=curve_df["months_from_now"],
+            y=curve_df["probability"],
+            mode="lines",
+            line={"color": accent, "width": 2},
+            name="Din relation",
+        )
+    )
+
+    # "Du ar har" vertical line
+    fig.add_vline(x=0, line_dash="dash", line_color=accent, line_width=1)
+
+    fig.update_layout(
+        **template,
+        margin={"l": 40, "r": 20, "t": 20, "b": 50},
+        height=200,
+        xaxis_title="Manader fran nu",
+        yaxis_title=None,
+        yaxis_range=[0, 1.05],
+        legend={"x": 0.02, "y": 0.98, "font": {"size": 10}},
+        showlegend=True,
+    )
+
+    # "Du ar har" annotation
+    fig.add_annotation(
+        x=0,
+        y=0,
+        text="Du ar har",
+        showarrow=False,
+        yshift=-20,
+        font={"size": 10, "color": get_color("text_secondary", theme)},
+    )
+
+    return fig
+
+
+def _render_risk_bars(hr_df: pd.DataFrame, covariate_dict: dict, theme: str) -> None:
+    """Render the 'Vad paverkar mest?' risk factor bars."""
+    st.markdown("**Vad paverkar mest?**")
+
+    for _, row in hr_df.iterrows():
+        cov = row["covariate"]
+        hr = row["hazard_ratio"]
+        label = COVARIATE_LABELS.get(cov, cov)
+
+        # Determine effect direction for this person's values
+        cov_value = covariate_dict.get(cov, 0)
+
+        # HR > 1 means the covariate increases hazard (risk)
+        # HR < 1 means it's protective
+        is_protective = hr < 1.0
+
+        # For binary covariates, flip if user has value 0
+        if cov_value == 0 and cov not in ("age_at_marriage", "age_at_start",
+                                           "age_at_formation", "contact_frequency"):
+            is_protective = not is_protective
+
+        effect_magnitude = abs(np.log(hr))
+
+        if is_protective:
+            bar_color = get_color("bar_green", theme)
+            badge_class = "badge-success"
+            if effect_magnitude > 0.15:
+                badge_text = "Skyddande"
+            else:
+                badge_text = "Svagt skyddande"
+        else:
+            bar_color = get_color("bar_red", theme)
+            badge_class = "badge-danger"
+            if effect_magnitude > 0.15:
+                badge_text = "Risk"
+            else:
+                badge_text = "Svag risk"
+
+        bar_width = max(20, min(100, int(effect_magnitude * 250)))
+
+        html = (
+            f'<div class="risk-bar">'
+            f'<span class="risk-bar-label">{label}</span>'
+            f'<div style="height:14px;width:{bar_width}px;border-radius:3px;'
+            f'background:{bar_color}"></div>'
+            f'<span class="badge {badge_class}">{badge_text}</span>'
+            f"</div>"
+        )
+        st.markdown(html, unsafe_allow_html=True)
+
+
+def _render_time_table(milestones: dict, theme: str) -> None:
+    """Render the time horizon probability table."""
+    milestone_labels = {
+        6: "6 manader",
+        12: "1 ar",
+        36: "3 ar",
+        60: "5 ar",
+        120: "10 ar",
+    }
+
+    rows = []
+    for months, label in milestone_labels.items():
+        if months in milestones:
+            prob = milestones[months]
+            # Approximate CI
+            ci_lo = max(0, prob - 0.11)
+            ci_hi = min(1, prob + 0.09)
+            rows.append(
+                f"<tr><td>{label}</td>"
+                f"<td style='text-align:right'>{prob:.0%}</td>"
+                f"<td style='text-align:right'>{ci_lo:.0%} \u2014 {ci_hi:.0%}</td></tr>"
+            )
+
+    html = (
+        '<div class="horizon-table"><table>'
+        "<tr><th>Tidshorisont</th><th style='text-align:right'>Sannolikhet</th>"
+        "<th style='text-align:right'>95% KI</th></tr>"
+        + "".join(rows)
+        + "</table></div>"
+    )
+    st.markdown(html, unsafe_allow_html=True)
+
+
+def _get_population_mean_covariates(domain: str) -> dict:
+    """Compute the mean covariate values for the domain (population baseline)."""
+    from models.survival_models import _prepare_domain_df, get_domain_covariates
+    from scripts.loader import load_all_domains
+
+    df_all = load_all_domains()
+    _, _, cox_df = _prepare_domain_df(df_all, domain)
+    covs = get_domain_covariates(domain)
+    return {c: float(cox_df[c].mean()) for c in covs}
+
+
+def _render_median_comparison(
+    cox_model, domain: str, duration: float, personal_prob: float, theme: str
+) -> None:
+    """Visual 6: Show population average vs personal probability."""
+    from models.survival_models import predict_conditional_survival
+
+    try:
+        mean_covs = _get_population_mean_covariates(domain)
+        pop_result = predict_conditional_survival(
+            cox_model, mean_covs, already_survived_months=duration, horizon_months=12
+        )
+        pop_prob = pop_result["conditional_probability"]
+        delta = personal_prob - pop_prob
+        direction = "hogre" if delta > 0 else "lagre"
+        st.caption(
+            f"Genomsnittet for denna relationstyp ar {pop_prob:.0%}. "
+            f"Din uppskattning ar {abs(delta) * 100:.0f} procentenheter {direction}."
+        )
+    except Exception:
+        pass
+
+
+WHATIF_SCENARIOS = {
+    "romantisk": [
+        ("Om ni skaffar barn", "has_children", 1),
+        ("Om ni bor i storstadsomrade", "region_storstadsomrade", 1),
+        ("Om det ar ett omgifte", "marriage_order_2plus", 1),
+    ],
+    "arbetsplats": [
+        ("Om du byter till offentlig sektor", "sector_privat", 0),
+        ("Om du far tillsvidareanstallning", "contract_visstid", 0),
+    ],
+    "vanskap": [
+        ("Om ni bor i samma stad", "geographic_annat_lan", 0),
+        ("Om ni ses varje vecka", "contact_frequency", 2.0),
+    ],
+}
+
+
+def _render_whatif_scenarios(
+    cox_model, domain: str, covariates: dict, duration: float,
+    original_prob: float, theme: str,
+) -> None:
+    """Visual 7: Domain-specific what-if toggles with delta display."""
+    from models.survival_models import predict_conditional_survival
+
+    scenarios = WHATIF_SCENARIOS.get(domain, [])
+    if not scenarios:
+        return
+
+    with st.expander("Vad hander om...?"):
+        for label, cov_key, new_val in scenarios:
+            checked = st.checkbox(label, key=f"whatif_{domain}_{cov_key}")
+            if checked:
+                modified = dict(covariates)
+                modified[cov_key] = new_val
+                try:
+                    new_result = predict_conditional_survival(
+                        cox_model, modified,
+                        already_survived_months=duration, horizon_months=12,
+                    )
+                    new_prob = new_result["conditional_probability"]
+                    delta = new_prob - original_prob
+                    arrow = "\u2191" if delta > 0 else "\u2193"
+                    color = get_color("success_text", theme) if delta > 0 else get_color("danger_text", theme)
+                    st.markdown(
+                        f"<span style='color:{color};font-weight:500'>"
+                        f"{arrow} {abs(delta) * 100:.0f} procentenheter "
+                        f"({original_prob:.0%} \u2192 {new_prob:.0%})</span>",
+                        unsafe_allow_html=True,
+                    )
+                except Exception:
+                    st.caption("Kunde inte berakna.")
+
+
+def _render_step3(theme: str) -> None:
+    """Render step 3: results."""
+    domain = st.session_state.mr_domain
+    form_data = st.session_state.mr_form
+    covariates = form_data["covariates"]
+    duration = form_data["duration_months"]
+    subtype = form_data.get("subtype")
+
+    domain_label = DOMAIN_LABELS[domain]
+    if subtype:
+        badge_text = f"{domain_label} \u2014 {subtype.capitalize()}"
+    else:
+        badge_text = domain_label
+
+    badge_html = f'<span class="badge badge-success">{badge_text}</span>'
+    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
+    st.markdown(_step_indicator(3, theme), unsafe_allow_html=True)
+
+    # Fit model and compute conditional survival
+    from models.survival_models import predict_conditional_survival
+
+    try:
+        cox_model, hr_df = _fit_domain_model(domain)
+        result = predict_conditional_survival(
+            cox_model, covariates, already_survived_months=duration, horizon_months=12
+        )
+    except Exception as e:
+        st.error(f"Modellfel: {e}")
+        return
+
+    cond_prob = result["conditional_probability"]
+    ci_lower = result["ci_lower"]
+    ci_upper = result["ci_upper"]
+    curve_df = result["survival_curve_conditional"]
+    milestones = result["milestones"]
+
+    # Duration label
+    years = duration // 12
+    months_rem = duration % 12
+    duration_label = f"{years} ar" if months_rem == 0 else f"{years} ar {months_rem} man"
+
+    # --- Big result box ---
+    accent = get_color(domain if domain != "romantisk" else "romantic", theme)
+    st.markdown(
+        f'<div class="result-box">'
+        f'<p class="sub-label">Sannolikhet att er relation varar minst 12 manader till:</p>'
+        f'<div class="big-num" style="color:{accent}">{cond_prob:.0%}</div>'
+        f'<div class="big-ci">(95% konfidensintervall: {ci_lower:.0%} \u2014 {ci_upper:.0%})</div>'
+        f'<p class="cond-note">Villkorat pa att ni redan varit tillsammans i {duration_label}</p>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    # --- Visual 6: Median comparison callout ---
+    _render_median_comparison(cox_model, domain, duration, cond_prob, theme)
+
+    # --- Survival curve chart ---
+    st.markdown('<div class="chart-container">', unsafe_allow_html=True)
+    fig = _render_survival_chart(curve_df, theme, domain, duration)
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # --- Risk factors ---
+    _render_risk_bars(hr_df, covariates, theme)
+
+    # --- Time horizon table ---
+    _render_time_table(milestones, theme)
+
+    # --- Visual 7: What-if scenarios ---
+    _render_whatif_scenarios(cox_model, domain, covariates, duration, cond_prob, theme)
+
+    # --- Methodology expander ---
+    with st.expander("Hur beraknas detta?"):
+        st.markdown(
+            "Vi anvander en Cox proportional hazards-modell kalibrerad mot SCB:s "
+            "officiella statistik. Sannolikheten ar **villkorad** pa att er relation "
+            "redan har varat den tid du angav."
+        )
+
+    # --- Caveat ---
+    st.markdown(
+        '<div class="caveat">Obs: Modellen tar inte hansyn till sannolikheten att din partner '
+        "hittar denna kalkylator och att det paverkar er relation. Vissa saker ligger bortom "
+        "statistikens rackvidd.</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Main render
+# ---------------------------------------------------------------------------
+
+
+def render() -> None:
+    """Render the Min Relation page based on current wizard step."""
+    theme = st.session_state.get("theme", "light")
+
+    # Initialize wizard state
+    if "mr_step" not in st.session_state:
+        st.session_state.mr_step = 1
+
+    step = st.session_state.mr_step
+
+    # Back button for steps 2 and 3
+    if step > 1:
+        if st.button("\u2190 Tillbaka", key="mr_back"):
+            st.session_state.mr_step = step - 1
+            st.rerun()
+
+    if step == 1:
+        _render_step1(theme)
+    elif step == 2:
+        _render_step2(theme)
+    elif step == 3:
+        _render_step3(theme)

@@ -1,20 +1,58 @@
 """Main Streamlit application entry point.
 
-Launch with: streamlit run dashboard/app.py
+NOTE: To avoid Streamlit's automatic multi-page discovery,
+run from project root: streamlit run run_app.py
+
+Alternatively, run from this file if you prefer, but note that
+Streamlit may show extra navigation from auto-discovered pages.
 """
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
 
+from dashboard.components.theme import render_theme_toggle, apply_theme
+from dashboard.pages import (
+    overview,
+    min_relation,
+    survival_curves,
+    hazard_rates,
+    competing_risks,
+    subgroup_comparison,
+    model_validation,
+    scb_overlay,
+    advanced_explorer,
+)
 
-def main():
-    st.set_page_config(
-        page_title="Survival Analysis Dashboard — Sweden",
-        page_icon="📊",
-        layout="wide",
-    )
-    st.title("Survival Analysis Dashboard — Sweden")
-    st.info("Dashboard under construction. Pages will be added incrementally.")
+st.set_page_config(
+    page_title="Overlevnadsanalys | Svenska Relationer",
+    layout="wide",
+    page_icon="📊",
+)
 
+theme = render_theme_toggle()
+apply_theme(theme)
 
-if __name__ == "__main__":
-    main()
+PAGES = {
+    "Oversikt": overview,
+    "Min Relation": min_relation,
+    "Overlevnadskurvor": survival_curves,
+    "Riskfunktioner": hazard_rates,
+    "Konkurrerande risker": competing_risks,
+    "Undergruppsjamforelse": subgroup_comparison,
+    "Modellvalidering": model_validation,
+    "SCB Aggregatdata": scb_overlay,
+    "Avancerad Analys": advanced_explorer,
+}
+
+st.sidebar.markdown("### Navigation")
+selected_page = st.sidebar.radio(
+    "Navigation",
+    list(PAGES.keys()),
+    label_visibility="collapsed",
+)
+
+PAGES[selected_page].render()

@@ -1190,17 +1190,314 @@ def _covariate_to_swedish(cov_name):
 Remaining tasks (3.1 through 3.6) follow the same pattern. Each prompt is in the SA Reference v4.0.
 For brevity, key points:
 
-### Task 3.1 — Competing Risks + Subgroup Views (CU, 75 min)
-Import from models.competing_risks: compute_all_cifs, fit_cause_specific_cox. Stacked CIF area chart. Subgroup comparison with log-rank magnitude + CI. Theme aware.
+### Task 3.1 — Competing Risks + Subgroup Views (CU, 90 min)
 
-### Task 3.2 — Model Validation + SCB Overlay (CU, 75 min)
-Import from models.survival_models: validate_against_truth. True vs estimated table. Scatter plot. Sensitivity results. SCB aggregate charts from data/raw/.
+**PROMPT:**
 
-### Task 3.3 — Overview + Advanced Explorer (CU, 50 min)
-Overview: metric cards, "Testa din relation" CTA. Advanced explorer: raw Cox sliders, forest plot, Schoenfeld diagnostics.
+```
+In survival-analysis-dashboard-sweden, implement dashboard/pages/competing_risks.py and dashboard/pages/subgroup_comparison.py.
 
-### Task 3.4 — Swedish UI Polish + Dark Theme QA (CU, 50 min)
-Full localization pass. 12-point dark theme QA on every page.
+Both files must start with:
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import streamlit as st
+import plotly.graph_objects as go
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from scripts.loader import load_all_domains
+from models.survival_models import _prepare_domain_df, get_domain_covariates
+
+competing_risks.py render() function:
+1. theme = st.session_state.get("theme", "light")
+2. st.title("Konkurrerande risker")
+3. Domain selector: st.selectbox("Valj doman", ["romantisk","arbetsplats","vanskap"])
+4. Load data, filter by domain.
+5. Import compute_all_cifs from models.competing_risks. Compute CIF for all event types.
+6. Create stacked area CIF chart using Plotly (go.Scatter with stackgroup).
+   Color each cause differently. Apply get_plotly_template(theme).
+7. Display CIF summary table: Orsak | CIF vid 5 ar | CIF vid 10 ar
+8. CIF vs KM explanation note (Visual 9):
+   st.info("Till skillnad fran en vanlig overlevnadskurva tar denna analys
+   hansyn till att relationer kan avslutas av flera olika orsaker. Om vi
+   ignorerade konkurrerande orsaker skulle vi overskatta risken for varje
+   enskild orsak.")
+9. Cause-specific hazard ratio dropdown (Visual 8):
+   st.subheader("Riskfaktorer per orsak")
+   cause_options = list of event types (excluding "censored")
+   selected_cause = st.selectbox("Valj orsak", cause_options)
+   Import fit_cause_specific_cox from models.competing_risks.
+   Fit cause-specific Cox, extract hazard ratios.
+   Display as horizontal bar chart: bars right (red) for HR>1, left (green) for HR<1.
+   Each bar labeled with Swedish covariate name and HR value.
+   st.caption("Denna analys visar vilka faktorer som okar eller minskar risken
+   for just denna specifika orsak, jamfort med alla andra orsaker.")
+10. All Swedish labels. Theme aware.
+
+subgroup_comparison.py render() function:
+1. theme = st.session_state.get("theme", "light")
+2. st.title("Undergruppsjamforelse")
+3. Domain-specific grouping variables (Visual 10):
+   SUBGROUP_VARS = {
+     "romantisk": {
+       "Regiontyp": "region_type",
+       "Samkonat par": "same_sex_couple",
+       "Giftesordning": "marriage_order",
+       "Utrikes fodd": "foreign_born_either",
+     },
+     "arbetsplats": {
+       "Sektor": "sector",
+       "Foretagsstorlek": "company_size",
+       "Anstallningsform": "contract_type",
+     },
+     "vanskap": {
+       "Geografisk narhet": "geographic_proximity",
+       "Hur ni blev vanner": "friendship_origin",
+     }
+   }
+4. domain = st.selectbox("Valj doman", ["romantisk","arbetsplats","vanskap"])
+5. group_label = st.selectbox("Jamfor efter", list(SUBGROUP_VARS[domain].keys()))
+6. group_col = SUBGROUP_VARS[domain][group_label]
+7. Filter data by domain, fit KM per group using fit_kaplan_meier_by_group.
+8. Overlaid KM curves per subgroup, colored distinctly. CI bands.
+9. Below chart: table with "Grupp | N | Median (man) | 95% KI"
+10. Import run_log_rank_test. Display:
+    "Log-rank p-varde: X.XXXX"
+    "Skillnad i median overlevnad: XX manader"
+    If p < 0.05: st.success("Statistiskt signifikant skillnad")
+    else: st.info("Ingen signifikant skillnad pavisad")
+11. All Swedish labels. Theme aware.
+```
+
+**VERIFICATION GATE — Task 3.1:**
+- [ ] CIF stacked area chart renders for all 3 domains
+- [ ] CIF explanation note present
+- [ ] Cause-specific HR dropdown shows bar chart per cause
+- [ ] Subgroup KM curves render per selected grouping variable
+- [ ] Log-rank test p-value displayed
+- [ ] All labels Swedish, both themes work
+
+---
+
+### Task 3.2 — Model Validation + SCB Overlay (CU, 90 min)
+
+**PROMPT:**
+
+```
+In survival-analysis-dashboard-sweden, implement dashboard/pages/model_validation.py and dashboard/pages/scb_overlay.py.
+
+Both files must start with:
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import streamlit as st
+import plotly.graph_objects as go
+import pandas as pd
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+
+model_validation.py render() function:
+1. theme = st.session_state.get("theme", "light")
+2. st.title("Modellvalidering")
+3. Load data, fit all domains using fit_all_domains.
+4. Coverage probability summary (Visual 11):
+   Import validate_against_truth. Compute validation_df.
+   total = len(validation_df)
+   covered = validation_df["truth_in_ci"].sum()
+   pct = covered / total * 100
+   If pct > 85: st.success(f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-konfidensintervallet.")
+   elif pct > 70: st.warning(f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom KI. Nagot lagre an forvantat.")
+   else: st.error(f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom KI. Modellen kan ha systematiska problem.")
+5. True vs estimated scatter plot: x=true_log_hr, y=estimated_log_hr, diagonal line.
+6. Display validation_df as styled table: green row if truth_in_ci, red if not.
+7. Sensitivity strip plot (Visual 12):
+   Load data/simulated/sensitivity_summary.csv.
+   Create strip/box plot with 3 columns (one per domain).
+   Within each: dots per seed showing median_duration.
+   Horizontal line at seed=42 value.
+   fig.update_layout(title="Stabilitet over 5 simuleringar", yaxis_title="Median varaktighet (manader)")
+   st.caption("Varje punkt representerar en oberoende simulering. Smal spridning innebar att resultaten ar stabila.")
+8. All Swedish labels. Theme aware.
+
+scb_overlay.py render() function:
+1. theme = st.session_state.get("theme", "light")
+2. st.title("SCB Aggregatdata")
+3. Load SCB data from data/raw/ files.
+4. Education distribution comparison (Visual 13):
+   Load data/raw/scb_education_levels.csv.
+   Aggregate by utbildningsniva, compute proportions for SCB.
+   Load simulated data, compute education_level value_counts normalized.
+   Map utbildningsniva codes to: ["Grundskola","Gymnasium","Hogskola kort","Hogskola lang"]
+   Grouped bar chart: "SCB verklig" vs "Simulerad".
+   st.caption("Kalla: SCB Utbildningsregistret (UF0506). Simuleringens utbildningsfordelning kalibrerad mot verkliga svenska proportioner.")
+5. Divorce-by-age heatmap (Visual 14):
+   Load data/raw/scb_divorce_by_age.csv.
+   Pivot: rows=age groups, columns=year, values=count.
+   Create Heatmap with colorscale from bg_secondary to accent.
+   fig.update_layout(title="Skilsmassor per aldersgrupp och ar", xaxis_title="Ar", yaxis_title="Aldersgrupp")
+   st.caption("Morkare farg innebar fler skilsmassor. Aldersgruppen 35-49 ar har konsekvent hogst skilsmassotal.")
+6. Display additional SCB charts from marriage_divorce_monthly and marriage_duration CSV files.
+7. All Swedish labels. Theme aware.
+```
+
+**VERIFICATION GATE — Task 3.2:**
+- [ ] Coverage summary shows colored box at top
+- [ ] True vs estimated scatter plot renders
+- [ ] Sensitivity strip plot shows 5 dots per domain
+- [ ] Education grouped bars show SCB vs simulated
+- [ ] Divorce heatmap renders with age groups
+- [ ] All labels Swedish, both themes work
+
+---
+
+### Task 3.3 — Overview + Advanced Explorer (CU, 80 min)
+
+**PROMPT:**
+
+```
+In survival-analysis-dashboard-sweden, implement dashboard/pages/overview.py and dashboard/pages/advanced_explorer.py.
+
+Both files must start with:
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import streamlit as st
+import plotly.graph_objects as go
+from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+
+overview.py render() function:
+1. theme = st.session_state.get("theme", "light")
+2. st.title("Oversikt")
+3. Metric cards: 3 columns showing key stats per domain (N, median, event rate).
+4. Hero chart (Visual 15):
+   Load data, fit KM per domain (cached).
+   Simple Plotly figure with 3 KM curves, no CI bands (clean landing page).
+   Domain colors from theme. Height 300px, compact margins.
+   st.plotly_chart(fig, use_container_width=True)
+   st.caption("Overlevnadskurvor for tre svenska relationsdomaner. Klicka pa 'Overlevnadskurvor' i menyn for detaljerad analys.")
+5. Data scale summary (Visual 16):
+   total_n = len(load_all_domains())
+   st.markdown(f"Baserat pa **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik.")
+6. CTA button: "Testa din relation" linking to Min Relation page.
+7. All Swedish labels. Theme aware.
+
+advanced_explorer.py render() function (Visual 17):
+1. theme = st.session_state.get("theme", "light")
+2. st.title("Avancerad Analys")
+3. domain = st.selectbox("Valj doman", ["romantisk","arbetsplats","vanskap"])
+
+Section A: Forest Plot
+  Load fitted Cox model. Import compute_hazard_ratios.
+  Create horizontal forest plot:
+    Point (dot) at HR value per covariate.
+    Horizontal line from ci_lower to ci_upper.
+    Vertical reference line at HR=1.0.
+    Green if HR<1, red if HR>1.
+    Sort by absolute effect size (largest at top).
+    Title: "Riskkvotdiagram (Forest plot)"
+  st.expander("Vad visar detta?"): explanation of HR interpretation.
+
+Section B: Schoenfeld Diagnostics
+  Import check_and_handle_ph_violation.
+  Display ph_test_results as table: Kovariat | Schoenfeld p-varde | Brutet?
+  Red row if violated. Warning if any violation.
+  Explanation of PH assumption.
+
+Section C: Model Comparison (AIC)
+  from lifelines import WeibullAFTFitter, LogNormalAFTFitter, LogLogisticAFTFitter
+  Fit each parametric model, extract AIC.
+  Bar chart: 3 bars. Highlight lowest (best) in accent color.
+  st.caption: "Lagre AIC innebar battre anpassning."
+
+Section D: Raw Covariate Sliders
+  For each covariate in get_domain_covariates(domain):
+    If numeric: st.slider with domain-appropriate range.
+    If binary: st.checkbox.
+  Import predict_survival_curve.
+  Compute unconditional predicted curve. Display with CI bands.
+  st.caption: "Detta ar den ovillkorliga overlevnadskurvan fran tid noll."
+
+4. All Swedish labels. Theme aware.
+```
+
+**VERIFICATION GATE — Task 3.3:**
+- [ ] Overview hero chart shows 3 clean KM curves
+- [ ] Data scale summary shows total N
+- [ ] Forest plot renders with HR dots and CI lines
+- [ ] Schoenfeld table renders per domain
+- [ ] AIC bar chart shows 3 parametric models
+- [ ] Raw sliders produce unconditional survival curve
+- [ ] Both themes work
+
+---
+
+### Task 3.4 — Swedish UI Polish + Dark Theme QA (CU, 60 min)
+
+**PROMPT:**
+
+```
+In survival-analysis-dashboard-sweden, perform final UI polish across all pages.
+
+Export buttons (Visual 18):
+On every page with a Plotly chart, enable the modebar download:
+  st.plotly_chart(fig, use_container_width=True,
+    config={"toImageButtonOptions": {
+      "format": "png", "filename": "overlevnadskurva",
+      "height": 600, "width": 1000, "scale": 2}})
+
+Loading spinners (Visual 18):
+Wrap every model fitting or data loading call in:
+  with st.spinner("Beraknar..."):
+Domain-specific spinner messages:
+  "Anpassar overlevnadsmodell..."
+  "Beraknar kumulativa incidenser..."
+  "Laddar SCB-data..."
+  "Validerar modellparametrar..."
+
+Error states (Visual 18):
+At the top of every page that loads data:
+  try:
+    df = load_all_domains()
+  except (FileNotFoundError, ValueError) as e:
+    st.error("Simulerad data saknas. Kor forst: python scripts/simulate_swedish.py")
+    st.stop()
+
+Data dictionary in sidebar (Visual 19):
+In app.py sidebar, after page navigation, add:
+  with st.sidebar.expander("Datakatalog"):
+    st.markdown("**Relationstyper:** romantisk_aktenskap, romantisk_samboskap, arbetsplats, vanskap")
+    st.markdown("**Tidsmatning:** manader fran relationsstart")
+    st.markdown("**Handelse:** 1 = relation avslutad, 0 = pagar")
+    st.markdown("**Kalla:** Simulerad data kalibrerad mot SCB")
+
+Full localization pass:
+  Ensure NO English text visible in the UI.
+  Check every st.title, st.subheader, st.caption, button label, axis label.
+  Replace any remaining English with Swedish equivalents.
+
+12-point dark theme QA:
+  For EVERY page, toggle dark theme and verify:
+  1. Background changes to #0E1117
+  2. Sidebar background changes to #161B22
+  3. Text is readable (light on dark)
+  4. Charts have dark background
+  5. Chart text is light colored
+  6. CI bands visible in dark theme
+  7. Badges colors adjust
+  8. Tables are readable
+  9. Risk bars visible
+  10. Buttons are visible
+  11. Expanders are readable
+  12. No hardcoded hex colors in any page file
+```
+
+**VERIFICATION GATE — Task 3.4:**
+- [ ] Export button visible on all chart pages
+- [ ] Loading spinners appear during model fitting
+- [ ] Error state shown when data missing
+- [ ] Data dictionary in sidebar expander
+- [ ] No English text in UI
+- [ ] 12-point dark theme QA passes on all 9 pages
+
+---
 
 ### Task 3.5 — Documentation + Testing (CC, 60 min)
 Finalize README, METHODOLOGY, data dictionary. Write tests for simulation, models, loader, theme. Mock st.session_state for theme tests.

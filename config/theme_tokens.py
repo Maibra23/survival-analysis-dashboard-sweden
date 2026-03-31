@@ -14,4 +14,10 @@ TOKENS = {
     "success_text":   {"light": "#27AE60", "dark": "#68D391"},
     "danger_bg":      {"light": "#FFEBEE", "dark": "#4A1515"},
     "danger_text":    {"light": "#C0392B", "dark": "#FC8181"},
+    "info_bg":        {"light": "#E6F1FB", "dark": "#1A365D"},
+    "info_text":      {"light": "#0C447C", "dark": "#90CDF4"},
+    "active_bg":      {"light": "#E6F1FB", "dark": "#1A365D"},
+    "active_text":    {"light": "#0C447C", "dark": "#90CDF4"},
+    "bar_green":      {"light": "#C6F6D5", "dark": "#276749"},
+    "bar_red":        {"light": "#FED7D7", "dark": "#742A2A"},
 }

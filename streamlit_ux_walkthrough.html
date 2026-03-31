@@ -1,0 +1,231 @@
+
+<style>
+  .screen { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 0; overflow: hidden; margin-bottom: 1.5rem; }
+  .screen-bar { background: var(--color-background-secondary); padding: 8px 16px; display: flex; align-items: center; gap: 8px; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .screen-body { display: flex; min-height: 380px; }
+  .sidebar { width: 200px; background: var(--color-background-secondary); border-right: 0.5px solid var(--color-border-tertiary); padding: 16px 12px; flex-shrink: 0; }
+  .sidebar-title { font-size: 13px; font-weight: 500; margin: 0 0 12px; }
+  .sidebar-item { font-size: 12px; padding: 6px 10px; border-radius: 6px; margin-bottom: 2px; cursor: pointer; color: var(--color-text-secondary); }
+  .sidebar-item.active { background: var(--color-background-info); color: var(--color-text-info); font-weight: 500; }
+  .main { flex: 1; padding: 20px 24px; }
+  .main h2 { font-size: 18px; font-weight: 500; margin: 0 0 4px; }
+  .main .sub { font-size: 13px; color: var(--color-text-secondary); margin: 0 0 16px; }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 16px; cursor: pointer; text-align: center; transition: border-color 0.15s; }
+  .card:hover { border-color: var(--color-border-secondary); }
+  .card.sel { border: 2px solid #1B4F72; }
+  .card-icon { font-size: 24px; margin-bottom: 6px; display: block; }
+  .card-name { font-size: 14px; font-weight: 500; margin: 0 0 2px; }
+  .card-desc { font-size: 11px; color: var(--color-text-secondary); margin: 0; }
+  .form-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .form-label { font-size: 13px; color: var(--color-text-secondary); min-width: 200px; }
+  .form-input { flex: 1; }
+  .result-box { background: var(--color-background-secondary); border-radius: var(--border-radius-lg); padding: 20px; text-align: center; margin-bottom: 16px; }
+  .big-num { font-size: 36px; font-weight: 500; color: #1B4F72; }
+  .big-ci { font-size: 13px; color: var(--color-text-secondary); }
+  .chart-placeholder { background: var(--color-background-secondary); border-radius: var(--border-radius-md); height: 160px; display: flex; align-items: center; justify-content: center; color: var(--color-text-tertiary); font-size: 13px; margin-bottom: 12px; position: relative; overflow: hidden; }
+  .chart-line { position: absolute; bottom: 20px; left: 40px; right: 40px; height: 100px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--border-radius-md); font-size: 11px; font-weight: 500; }
+  .badge-g { background: var(--color-background-success); color: var(--color-text-success); }
+  .badge-r { background: var(--color-background-danger); color: var(--color-text-danger); }
+  .step-indicator { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .step-dot { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; }
+  .step-dot.done { background: var(--color-background-success); color: var(--color-text-success); }
+  .step-dot.current { background: var(--color-background-info); color: var(--color-text-info); }
+  .step-dot.pending { background: var(--color-background-secondary); color: var(--color-text-tertiary); }
+  .step-line { width: 24px; height: 1px; background: var(--color-border-tertiary); }
+  .phase-label { font-size: 14px; font-weight: 500; color: var(--color-text-info); margin: 2rem 0 0.5rem; padding: 4px 12px; background: var(--color-background-info); border-radius: var(--border-radius-md); display: inline-block; }
+  .risk-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+  .risk-bar-fill { height: 14px; border-radius: 3px; }
+  .caveat { font-size: 11px; color: var(--color-text-tertiary); font-style: italic; margin-top: 12px; padding-top: 8px; border-top: 0.5px solid var(--color-border-tertiary); }
+</style>
+
+<div class="phase-label">Screen 1: User lands on Min Relation</div>
+
+<div class="screen">
+  <div class="screen-bar">
+    <div class="dot" style="background:#E24B4A"></div>
+    <div class="dot" style="background:#EF9F27"></div>
+    <div class="dot" style="background:#639922"></div>
+    <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">localhost:8501 — Min Relation</span>
+  </div>
+  <div class="screen-body">
+    <div class="sidebar">
+      <div class="sidebar-title">Navigation</div>
+      <div class="sidebar-item">Oversikt</div>
+      <div class="sidebar-item active">Min Relation</div>
+      <div class="sidebar-item">Overlevnadskurvor</div>
+      <div class="sidebar-item">Riskfunktioner</div>
+      <div class="sidebar-item">Konkurrerande risker</div>
+      <div class="sidebar-item">Modellvalidering</div>
+      <div class="sidebar-item">SCB Aggregatdata</div>
+    </div>
+    <div class="main">
+      <h2>Min Relation</h2>
+      <p class="sub">Berakna sannolikheten att din relation varar</p>
+      <div class="step-indicator">
+        <div class="step-dot current">1</div><div class="step-line"></div>
+        <div class="step-dot pending">2</div><div class="step-line"></div>
+        <div class="step-dot pending">3</div>
+        <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">Valj relationstyp</span>
+      </div>
+      <div class="cards">
+        <div class="card" id="c1" onclick="selectCard(1)">
+          <span class="card-icon" style="font-size:16px">&#9829;</span>
+          <p class="card-name">Romantisk relation</p>
+          <p class="card-desc">Aktenskap eller samboskap</p>
+        </div>
+        <div class="card" id="c2" onclick="selectCard(2)">
+          <span class="card-icon" style="font-size:16px">&#9881;</span>
+          <p class="card-name">Arbetsplats</p>
+          <p class="card-desc">Anstallning och arbetsgivare</p>
+        </div>
+        <div class="card" id="c3" onclick="selectCard(3)">
+          <span class="card-icon" style="font-size:16px">&#9733;</span>
+          <p class="card-name">Vanskap</p>
+          <p class="card-desc">Vanrelationer over tid</p>
+        </div>
+      </div>
+      <div style="background:var(--color-background-info);border-radius:var(--border-radius-md);padding:10px 14px;font-size:12px;color:var(--color-text-info)">
+        Valj en relationstyp ovan. Du far sedan svara pa nagra fragor och fa en personlig uppskattning.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="phase-label">Screen 2: User selected "Romantisk relation" — form appears</div>
+
+<div class="screen">
+  <div class="screen-bar">
+    <div class="dot" style="background:#E24B4A"></div>
+    <div class="dot" style="background:#EF9F27"></div>
+    <div class="dot" style="background:#639922"></div>
+    <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">localhost:8501 — Min Relation</span>
+  </div>
+  <div class="screen-body">
+    <div class="sidebar">
+      <div class="sidebar-title">Navigation</div>
+      <div class="sidebar-item">Oversikt</div>
+      <div class="sidebar-item active">Min Relation</div>
+      <div class="sidebar-item">Overlevnadskurvor</div>
+      <div class="sidebar-item">Riskfunktioner</div>
+      <div class="sidebar-item">Konkurrerande risker</div>
+      <div class="sidebar-item">Modellvalidering</div>
+      <div class="sidebar-item">SCB Aggregatdata</div>
+    </div>
+    <div class="main">
+      <h2>Min Relation <span class="badge badge-g">Romantisk</span></h2>
+      <p class="sub">Svara pa fragorna nedan for att fa din personliga uppskattning</p>
+      <div class="step-indicator">
+        <div class="step-dot done">&#10003;</div><div class="step-line"></div>
+        <div class="step-dot current">2</div><div class="step-line"></div>
+        <div class="step-dot pending">3</div>
+        <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">Beskriv din relation</span>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Ar ni gifta eller sambor?</span>
+        <div class="form-input"><select style="width:100%"><option>Gifta (aktenskap)</option><option>Sambor (samboskap)</option></select></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Hur lange har ni varit tillsammans?</span>
+        <div class="form-input"><input type="range" min="0" max="360" value="60" style="width:100%"><span style="font-size:12px;color:var(--color-text-secondary)">5 ar 0 manader</span></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Hur gammal var du nar ni gifte er?</span>
+        <div class="form-input"><input type="range" min="20" max="60" value="32" style="width:100%"><span style="font-size:12px;color:var(--color-text-secondary)">32 ar</span></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Har ni liknande utbildningsniva?</span>
+        <div class="form-input"><label style="font-size:13px"><input type="radio" name="edu" checked> Ja</label> <label style="font-size:13px"><input type="radio" name="edu"> Nej</label></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Har ni barn tillsammans?</span>
+        <div class="form-input"><label style="font-size:13px"><input type="radio" name="barn" checked> Ja</label> <label style="font-size:13px"><input type="radio" name="barn"> Nej</label></div>
+      </div>
+      <div class="form-row">
+        <span class="form-label">Bor ni i en storstad?</span>
+        <div class="form-input"><select style="width:100%"><option>Storstadsomrade</option><option selected>Storre stad</option><option>Landsbygd</option></select></div>
+      </div>
+      <div style="text-align:right;margin-top:12px"><button onclick="showResults()">Berakna &#8594;</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="phase-label">Screen 3: Results — the user sees ONLY their selected relationship</div>
+
+<div class="screen">
+  <div class="screen-bar">
+    <div class="dot" style="background:#E24B4A"></div>
+    <div class="dot" style="background:#EF9F27"></div>
+    <div class="dot" style="background:#639922"></div>
+    <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">localhost:8501 — Min Relation</span>
+  </div>
+  <div class="screen-body">
+    <div class="sidebar">
+      <div class="sidebar-title">Navigation</div>
+      <div class="sidebar-item">Oversikt</div>
+      <div class="sidebar-item active">Min Relation</div>
+      <div class="sidebar-item">Overlevnadskurvor</div>
+      <div class="sidebar-item">Riskfunktioner</div>
+      <div class="sidebar-item">Konkurrerande risker</div>
+      <div class="sidebar-item">Modellvalidering</div>
+      <div class="sidebar-item">SCB Aggregatdata</div>
+    </div>
+    <div class="main" style="overflow-y:auto">
+      <h2>Min Relation <span class="badge badge-g">Romantisk — Aktenskap</span></h2>
+      <div class="step-indicator">
+        <div class="step-dot done">&#10003;</div><div class="step-line"></div>
+        <div class="step-dot done">&#10003;</div><div class="step-line"></div>
+        <div class="step-dot current">3</div>
+        <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">Ditt resultat</span>
+      </div>
+      <div class="result-box">
+        <p style="font-size:13px;color:var(--color-text-secondary);margin:0 0 4px">Sannolikhet att er relation varar minst 12 manader till:</p>
+        <div class="big-num">74%</div>
+        <div class="big-ci">(95% konfidensintervall: 62% — 83%)</div>
+        <p style="font-size:11px;color:var(--color-text-tertiary);margin:8px 0 0">Villkorat pa att ni redan varit gifta i 5 ar</p>
+      </div>
+      <div class="chart-placeholder">
+        <svg viewBox="0 0 400 120" style="width:90%;height:90%">
+          <line x1="40" y1="100" x2="380" y2="100" stroke="var(--color-border-tertiary)" stroke-width="0.5"/>
+          <line x1="40" y1="10" x2="40" y2="100" stroke="var(--color-border-tertiary)" stroke-width="0.5"/>
+          <path d="M40 15 Q100 18 160 28 Q220 42 280 62 Q340 80 380 92" fill="none" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>
+          <path d="M40 12 Q100 13 160 16 Q220 22 280 35 Q340 55 380 78" fill="none" stroke="#1B4F72" stroke-width="2"/>
+          <path d="M40 8 Q100 9 160 11 Q220 15 280 26 Q340 42 380 65 L380 90 Q340 68 280 45 Q220 30 160 22 Q100 18 40 16 Z" fill="#1B4F72" opacity="0.1"/>
+          <line x1="40" y1="8" x2="40" y2="110" stroke="#1B4F72" stroke-width="1" stroke-dasharray="3 2"/>
+          <text x="42" y="118" style="font-size:8px" fill="var(--color-text-secondary)">Du ar har</text>
+          <text x="200" y="118" style="font-size:8px" fill="var(--color-text-secondary)">Manader fran nu</text>
+          <text x="42" y="50" style="font-size:7px" fill="#888">Population</text>
+          <text x="42" y="26" style="font-size:7px" fill="#1B4F72">Din relation</text>
+        </svg>
+      </div>
+      <div style="margin-bottom:12px">
+        <p style="font-size:13px;font-weight:500;margin:0 0 8px">Vad paverkar mest?</p>
+        <div class="risk-bar"><span style="min-width:140px">Har barn</span><div class="risk-bar-fill" style="width:80px;background:var(--color-background-success)"></div><span class="badge badge-g">Skyddande</span></div>
+        <div class="risk-bar"><span style="min-width:140px">Liknande utbildning</span><div class="risk-bar-fill" style="width:60px;background:var(--color-background-success)"></div><span class="badge badge-g">Skyddande</span></div>
+        <div class="risk-bar"><span style="min-width:140px">Alder vid giftermalet</span><div class="risk-bar-fill" style="width:30px;background:var(--color-background-success)"></div><span class="badge badge-g">Svagt skyddande</span></div>
+        <div class="risk-bar"><span style="min-width:140px">Storre stad</span><div class="risk-bar-fill" style="width:40px;background:var(--color-background-danger)"></div><span class="badge badge-r">Svag risk</span></div>
+      </div>
+      <div style="background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:10px 14px;font-size:12px">
+        <table style="width:100%;font-size:12px">
+          <tr style="border-bottom:0.5px solid var(--color-border-tertiary)"><td style="font-weight:500;padding:4px 0">Tidshorisont</td><td style="text-align:right;font-weight:500">Sannolikhet</td><td style="text-align:right;font-weight:500">95% KI</td></tr>
+          <tr><td style="padding:4px 0">6 manader</td><td style="text-align:right">89%</td><td style="text-align:right;color:var(--color-text-secondary)">82% — 94%</td></tr>
+          <tr><td style="padding:4px 0">1 ar</td><td style="text-align:right">74%</td><td style="text-align:right;color:var(--color-text-secondary)">62% — 83%</td></tr>
+          <tr><td style="padding:4px 0">3 ar</td><td style="text-align:right">58%</td><td style="text-align:right;color:var(--color-text-secondary)">44% — 70%</td></tr>
+          <tr><td style="padding:4px 0">5 ar</td><td style="text-align:right">49%</td><td style="text-align:right;color:var(--color-text-secondary)">35% — 62%</td></tr>
+          <tr><td style="padding:4px 0">10 ar</td><td style="text-align:right">38%</td><td style="text-align:right;color:var(--color-text-secondary)">24% — 52%</td></tr>
+        </table>
+      </div>
+      <div class="caveat">Obs: Modellen tar inte hansyn till sannolikheten att din partner hittar denna kalkylator och att det paverkar er relation. Vissa saker ligger bortom statistikens rackvidd.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+function selectCard(n) {
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('sel'));
+  document.getElementById('c'+n).classList.add('sel');
+}
+function showResults() {}
+</script>

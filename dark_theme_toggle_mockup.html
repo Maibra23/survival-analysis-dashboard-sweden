@@ -1,0 +1,166 @@
+
+<style>
+  .mock { border-radius: 12px; overflow: hidden; margin-bottom: 1.5rem; }
+  .mock.light { background: #FFFFFF; border: 0.5px solid #E0E0E0; color: #1B2A4A; }
+  .mock.dark { background: #0E1117; border: 0.5px solid #2D3748; color: #E2E8F0; }
+  .bar { padding: 8px 16px; display: flex; align-items: center; gap: 8px; }
+  .light .bar { background: #F0F4F8; border-bottom: 0.5px solid #E0E0E0; }
+  .dark .bar { background: #161B22; border-bottom: 0.5px solid #2D3748; }
+  .dt { width: 8px; height: 8px; border-radius: 50%; }
+  .bod { display: flex; min-height: 340px; }
+  .sb { width: 180px; padding: 14px 10px; flex-shrink: 0; }
+  .light .sb { background: #F0F4F8; border-right: 0.5px solid #E0E0E0; }
+  .dark .sb { background: #161B22; border-right: 0.5px solid #2D3748; }
+  .sb-t { font-size: 12px; font-weight: 500; margin: 0 0 10px; }
+  .sb-i { font-size: 11px; padding: 5px 8px; border-radius: 5px; margin-bottom: 2px; }
+  .light .sb-i { color: #666; }
+  .dark .sb-i { color: #A0AEC0; }
+  .light .sb-i.act { background: #E6F1FB; color: #0C447C; font-weight: 500; }
+  .dark .sb-i.act { background: #1A365D; color: #90CDF4; font-weight: 500; }
+  .mn { flex: 1; padding: 16px 20px; }
+  .mn h3 { font-size: 16px; font-weight: 500; margin: 0 0 4px; }
+  .light .mn h3 { color: #1B2A4A; }
+  .dark .mn h3 { color: #E2E8F0; }
+  .mn .su { font-size: 12px; margin: 0 0 12px; }
+  .light .su { color: #666; }
+  .dark .su { color: #A0AEC0; }
+  .toggle-area { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .toggle-area span { font-size: 11px; }
+  .light .toggle-area span { color: #666; }
+  .dark .toggle-area span { color: #A0AEC0; }
+  .tgl { width: 36px; height: 20px; border-radius: 10px; position: relative; cursor: pointer; transition: background 0.2s; display: inline-block; }
+  .light .tgl { background: #CBD5E0; }
+  .dark .tgl { background: #4A90D9; }
+  .tgl::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: white; top: 2px; transition: left 0.2s; }
+  .light .tgl::after { left: 2px; }
+  .dark .tgl::after { left: 18px; }
+  .rbox { border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 12px; }
+  .light .rbox { background: #F0F4F8; }
+  .dark .rbox { background: #1A202C; }
+  .bnum { font-size: 32px; font-weight: 500; }
+  .light .bnum { color: #1B4F72; }
+  .dark .bnum { color: #63B3ED; }
+  .bci { font-size: 12px; }
+  .light .bci { color: #888; }
+  .dark .bci { color: #718096; }
+  .chrt { border-radius: 6px; height: 120px; margin-bottom: 10px; position: relative; overflow: hidden; }
+  .light .chrt { background: #F7FAFC; }
+  .dark .chrt { background: #1A202C; }
+  .rb { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11px; }
+  .rb-f { height: 12px; border-radius: 3px; }
+  .bdg { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 500; }
+  .light .bdg-g { background: #E8F5E9; color: #27AE60; }
+  .dark .bdg-g { background: #1C4532; color: #68D391; }
+  .light .bdg-r { background: #FFEBEE; color: #C0392B; }
+  .dark .bdg-r { background: #4A1515; color: #FC8181; }
+  .cav { font-size: 10px; font-style: italic; margin-top: 10px; padding-top: 6px; }
+  .light .cav { color: #AAA; border-top: 0.5px solid #E0E0E0; }
+  .dark .cav { color: #4A5568; border-top: 0.5px solid #2D3748; }
+  .label { font-size: 13px; font-weight: 500; margin: 1.5rem 0 0.5rem; padding: 3px 10px; border-radius: 6px; display: inline-block; }
+  .light .label { background: #E6F1FB; color: #0C447C; }
+  .dark .label { background: #1A365D; color: #90CDF4; }
+</style>
+
+<div class="label light">Light theme (default)</div>
+
+<div class="mock light">
+  <div class="bar">
+    <div class="dt" style="background:#E24B4A"></div>
+    <div class="dt" style="background:#EF9F27"></div>
+    <div class="dt" style="background:#639922"></div>
+    <span style="font-size:11px;color:#888;margin-left:6px">Min Relation</span>
+    <div class="toggle-area">
+      <span>Ljust</span>
+      <div class="tgl"></div>
+    </div>
+  </div>
+  <div class="bod">
+    <div class="sb">
+      <div class="sb-t">Navigation</div>
+      <div class="sb-i">Oversikt</div>
+      <div class="sb-i act">Min Relation</div>
+      <div class="sb-i">Overlevnadskurvor</div>
+      <div class="sb-i">Riskfunktioner</div>
+      <div class="sb-i">Modellvalidering</div>
+    </div>
+    <div class="mn">
+      <h3>Min Relation <span class="bdg bdg-g">Romantisk</span></h3>
+      <p class="su">Resultat: Aktenskap, 5 ar</p>
+      <div class="rbox">
+        <p style="font-size:11px;color:#888;margin:0 0 2px">Sannolikhet 12 manader till:</p>
+        <div class="bnum">74%</div>
+        <div class="bci">(95% KI: 62% — 83%)</div>
+      </div>
+      <div class="chrt">
+        <svg viewBox="0 0 400 110" style="width:95%;height:95%;margin:4px auto;display:block">
+          <line x1="35" y1="95" x2="380" y2="95" stroke="#E0E0E0" stroke-width="0.5"/>
+          <line x1="35" y1="8" x2="35" y2="95" stroke="#E0E0E0" stroke-width="0.5"/>
+          <path d="M35 12 Q120 14 200 22 Q280 38 340 58 Q370 70 380 80" fill="none" stroke="#999" stroke-width="1" stroke-dasharray="4 3"/>
+          <path d="M35 10 Q120 11 200 14 Q280 22 340 40 Q370 55 380 68" fill="none" stroke="#1B4F72" stroke-width="1.5"/>
+          <path d="M35 6 Q120 7 200 9 Q280 14 340 28 Q370 40 380 52 L380 82 Q370 68 340 52 Q280 32 200 20 Q120 16 35 14 Z" fill="#1B4F72" opacity="0.08"/>
+          <text x="38" y="106" style="font-size:7px" fill="#999">Du ar har</text>
+          <text x="200" y="106" style="font-size:7px" fill="#999">Manader</text>
+        </svg>
+      </div>
+      <div style="margin-bottom:8px">
+        <p style="font-size:12px;font-weight:500;margin:0 0 6px">Vad paverkar mest?</p>
+        <div class="rb"><span style="min-width:110px">Har barn</span><div class="rb-f" style="width:60px;background:#C6F6D5"></div><span class="bdg bdg-g">Skyddande</span></div>
+        <div class="rb"><span style="min-width:110px">Likn. utbildning</span><div class="rb-f" style="width:45px;background:#C6F6D5"></div><span class="bdg bdg-g">Skyddande</span></div>
+        <div class="rb"><span style="min-width:110px">Storre stad</span><div class="rb-f" style="width:30px;background:#FED7D7"></div><span class="bdg bdg-r">Svag risk</span></div>
+      </div>
+      <div class="cav">Obs: Modellen tar inte hansyn till sannolikheten att din partner hittar denna kalkylator...</div>
+    </div>
+  </div>
+</div>
+
+<div class="label dark" style="background:#1A365D;color:#90CDF4">Dark theme (user toggled)</div>
+
+<div class="mock dark">
+  <div class="bar">
+    <div class="dt" style="background:#E24B4A"></div>
+    <div class="dt" style="background:#EF9F27"></div>
+    <div class="dt" style="background:#639922"></div>
+    <span style="font-size:11px;color:#718096;margin-left:6px">Min Relation</span>
+    <div class="toggle-area">
+      <span>Morkt</span>
+      <div class="tgl"></div>
+    </div>
+  </div>
+  <div class="bod">
+    <div class="sb">
+      <div class="sb-t" style="color:#E2E8F0">Navigation</div>
+      <div class="sb-i">Oversikt</div>
+      <div class="sb-i act">Min Relation</div>
+      <div class="sb-i">Overlevnadskurvor</div>
+      <div class="sb-i">Riskfunktioner</div>
+      <div class="sb-i">Modellvalidering</div>
+    </div>
+    <div class="mn">
+      <h3>Min Relation <span class="bdg bdg-g">Romantisk</span></h3>
+      <p class="su">Resultat: Aktenskap, 5 ar</p>
+      <div class="rbox">
+        <p style="font-size:11px;color:#718096;margin:0 0 2px">Sannolikhet 12 manader till:</p>
+        <div class="bnum">74%</div>
+        <div class="bci">(95% KI: 62% — 83%)</div>
+      </div>
+      <div class="chrt">
+        <svg viewBox="0 0 400 110" style="width:95%;height:95%;margin:4px auto;display:block">
+          <line x1="35" y1="95" x2="380" y2="95" stroke="#2D3748" stroke-width="0.5"/>
+          <line x1="35" y1="8" x2="35" y2="95" stroke="#2D3748" stroke-width="0.5"/>
+          <path d="M35 12 Q120 14 200 22 Q280 38 340 58 Q370 70 380 80" fill="none" stroke="#4A5568" stroke-width="1" stroke-dasharray="4 3"/>
+          <path d="M35 10 Q120 11 200 14 Q280 22 340 40 Q370 55 380 68" fill="none" stroke="#63B3ED" stroke-width="1.5"/>
+          <path d="M35 6 Q120 7 200 9 Q280 14 340 28 Q370 40 380 52 L380 82 Q370 68 340 52 Q280 32 200 20 Q120 16 35 14 Z" fill="#63B3ED" opacity="0.12"/>
+          <text x="38" y="106" style="font-size:7px" fill="#718096">Du ar har</text>
+          <text x="200" y="106" style="font-size:7px" fill="#718096">Manader</text>
+        </svg>
+      </div>
+      <div style="margin-bottom:8px">
+        <p style="font-size:12px;font-weight:500;margin:0 0 6px;color:#E2E8F0">Vad paverkar mest?</p>
+        <div class="rb" style="color:#A0AEC0"><span style="min-width:110px">Har barn</span><div class="rb-f" style="width:60px;background:#276749"></div><span class="bdg bdg-g">Skyddande</span></div>
+        <div class="rb" style="color:#A0AEC0"><span style="min-width:110px">Likn. utbildning</span><div class="rb-f" style="width:45px;background:#276749"></div><span class="bdg bdg-g">Skyddande</span></div>
+        <div class="rb" style="color:#A0AEC0"><span style="min-width:110px">Storre stad</span><div class="rb-f" style="width:30px;background:#742A2A"></div><span class="bdg bdg-r">Svag risk</span></div>
+      </div>
+      <div class="cav">Obs: Modellen tar inte hansyn till sannolikheten att din partner hittar denna kalkylator...</div>
+    </div>
+  </div>
+</div>
