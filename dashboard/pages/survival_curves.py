@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -90,6 +91,17 @@ def render() -> None:
         st.info("Välj minst en domän ovan.")
         st.stop()
 
+    # Time horizon slider
+    time_max = st.slider(
+        "Tidshorisont (månader)",
+        min_value=12,
+        max_value=360,
+        value=240,
+        step=12,
+        help="Dra för att zooma in på en kortare tidsperiod",
+        key="sv_time_max",
+    )
+
     # Fit models for selected domains
     domain_data = {}
     for domain in selected_domains:
@@ -141,6 +153,7 @@ def render() -> None:
                 mode="lines",
                 name=cfg["label"],
                 line={"color": color, "width": 2},
+                hovertemplate="Tid: %{x:.0f} mån<br>Överlevnad: %{y:.1%}<extra></extra>",
             )
         )
 
@@ -191,6 +204,7 @@ def render() -> None:
         margin={"l": 50, "r": 20, "t": 30, "b": 50},
         legend={"x": 0.7, "y": 0.95},
     )
+    fig.update_xaxes(range=[0, time_max])
 
     st.plotly_chart(
         fig,
@@ -232,6 +246,15 @@ def render() -> None:
         })
 
     st.table(table_rows)
+
+    # CSV download
+    csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
+    st.download_button(
+        "Ladda ner som CSV",
+        csv_data,
+        file_name="overlevnadskurvor_sammanfattning.csv",
+        mime="text/csv",
+    )
 
     # --- PH diagnostics ---
     with st.expander("Diagnostik"):

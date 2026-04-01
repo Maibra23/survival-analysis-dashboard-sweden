@@ -56,6 +56,23 @@ def render() -> None:
         st.warning("Ingen valideringsdata kunde beräknas.")
         st.stop()
 
+    # Domain filter
+    domain_filter = st.radio(
+        "Visa domän",
+        ["Alla", "Romantisk", "Arbetsplats", "Vänskap"],
+        horizontal=True,
+        key="mv_domain_filter",
+    )
+
+    # Apply filter
+    if domain_filter != "Alla":
+        domain_map = {"Romantisk": "romantisk", "Arbetsplats": "arbetsplats", "Vänskap": "vanskap"}
+        validation_df = validation_df[validation_df["domain"] == domain_map[domain_filter]].copy()
+
+    if len(validation_df) == 0:
+        st.info("Ingen data för vald domän.")
+        st.stop()
+
     # --- Visual 11: Coverage probability summary ---
     total = int(len(validation_df))
     covered = int(validation_df["truth_in_ci"].sum()) if "truth_in_ci" in validation_df.columns else 0
@@ -248,6 +265,15 @@ hur väl modellen återfinner dessa värden.
             axis=1,
         )
         st.dataframe(styled, use_container_width=True, hide_index=True)
+
+        # CSV download
+        csv_data = table_df[show_cols].to_csv(index=False).encode("utf-8")
+        st.download_button(
+            "Ladda ner som CSV",
+            csv_data,
+            file_name="modellvalidering.csv",
+            mime="text/csv",
+        )
 
     # --- Visual 12: Sensitivity strip plot ---
     st.subheader("Sensitivitetsanalys")

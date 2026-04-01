@@ -133,6 +133,17 @@ def render() -> None:
     group_label = st.selectbox("Jämför efter", list(SUBGROUP_VARS[domain].keys()))
     group_col = SUBGROUP_VARS[domain][group_label]
 
+    # Time horizon slider
+    time_max = st.slider(
+        "Tidshorisont (månader)",
+        min_value=12,
+        max_value=360,
+        value=240,
+        step=12,
+        help="Dra för att zooma in på en kortare tidsperiod",
+        key="subgroup_time_max",
+    )
+
     try:
         df = _prepare_subgroup_df(domain, group_col)
     except Exception as e:
@@ -210,6 +221,7 @@ def render() -> None:
         margin={"l": 50, "r": 20, "t": 30, "b": 50},
         legend={"x": 0.7, "y": 0.95},
     )
+    fig.update_xaxes(range=[0, time_max])
 
     st.plotly_chart(
         fig,
@@ -248,6 +260,15 @@ def render() -> None:
         )
 
     st.table(table_rows)
+
+    # CSV download
+    csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
+    st.download_button(
+        "Ladda ner som CSV",
+        csv_data,
+        file_name="undergrupp_jamforelse.csv",
+        mime="text/csv",
+    )
 
     # Log-rank test and interpretation
     try:

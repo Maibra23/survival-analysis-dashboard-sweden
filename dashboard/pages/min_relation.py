@@ -525,13 +525,25 @@ def _render_step3(theme: str) -> None:
     st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
     st.markdown(_step_indicator(3, theme), unsafe_allow_html=True)
 
+    # Horizon selector
+    horizon_options = {6: "6 månader", 12: "1 år", 36: "3 år", 60: "5 år", 120: "10 år"}
+    horizon = st.radio(
+        "Tidshorisont",
+        list(horizon_options.keys()),
+        format_func=lambda x: horizon_options[x],
+        horizontal=True,
+        index=1,  # Default to 12 months
+        key="mr_horizon",
+    )
+    horizon_label = horizon_options[horizon]
+
     # Fit model and compute conditional survival
     from models.survival_models import predict_conditional_survival
 
     try:
         cox_model, hr_df = _fit_domain_model(domain)
         result = predict_conditional_survival(
-            cox_model, covariates, already_survived_months=duration, horizon_months=12
+            cox_model, covariates, already_survived_months=duration, horizon_months=horizon
         )
     except Exception as e:
         st.error(f"Modellfel: {e}")
@@ -557,7 +569,7 @@ def _render_step3(theme: str) -> None:
     accent = get_color(token_by_domain.get(domain, "accent"), theme)
     st.markdown(
         f'<div class="result-box">'
-        f'<p class="sub-label">Sannolikhet att er relation varar minst 12 månader till:</p>'
+        f'<p class="sub-label">Sannolikhet att er relation varar minst {horizon_label} till:</p>'
         f'<div class="big-num" style="color:{accent}">{cond_prob:.0%}</div>'
         f'<div class="big-ci">(95% osäkerhetsmarginal: {ci_lower:.0%} \u2014 {ci_upper:.0%})</div>'
         f'<p class="cond-note">Villkorat på att ni redan varit tillsammans i {duration_label}</p>'

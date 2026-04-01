@@ -126,6 +126,7 @@ def render() -> None:
                 mode="lines",
                 name=f"{cfg['label']} (slät)",
                 line={"color": color, "width": 2},
+                hovertemplate="Tid: %{x:.0f} mån<br>Risk: %{y:.4f}<extra></extra>",
             )
         )
 

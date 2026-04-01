@@ -307,19 +307,39 @@ förväntas avslutas på grund av konflikt inom 5 år.
 
     # --- Visual 7: CIF summary table ---
     st.subheader("Sammanfattning")
+
+    # Time point selector
+    time_point = st.slider(
+        "Visa kumulativ incidens vid (månader)",
+        min_value=6,
+        max_value=240,
+        value=60,
+        step=6,
+        help="Dra för att se CIF vid olika tidpunkter",
+        key="cr_time_point",
+    )
+    time_point_years = time_point / 12
+
     rows = []
     for cause in causes:
         cif_df = cifs[cause]
-        cif_5y = _cif_at_months(cif_df, 60.0)
-        cif_10y = _cif_at_months(cif_df, 120.0)
+        cif_val = _cif_at_months(cif_df, float(time_point))
         rows.append(
             {
                 "Orsak": _cause_display_name(cause),
-                "CIF vid 5 år": f"{cif_5y:.1%}" if np.isfinite(cif_5y) else "—",
-                "CIF vid 10 år": f"{cif_10y:.1%}" if np.isfinite(cif_10y) else "—",
+                f"CIF vid {time_point_years:.1f} år ({time_point} mån)": f"{cif_val:.1%}" if np.isfinite(cif_val) else "—",
             }
         )
     st.table(rows)
+
+    # CSV download
+    csv_data = pd.DataFrame(rows).to_csv(index=False).encode("utf-8")
+    st.download_button(
+        "Ladda ner som CSV",
+        csv_data,
+        file_name="konkurrerande_risker_cif.csv",
+        mime="text/csv",
+    )
 
     # --- Visual 9 explanatory note (exact text requested) ---
     st.info(

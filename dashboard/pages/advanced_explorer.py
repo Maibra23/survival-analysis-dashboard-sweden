@@ -216,6 +216,15 @@ def render() -> None:
         )
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
+        # CSV download
+        csv_data = view.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            "Ladda ner som CSV",
+            csv_data,
+            file_name="schoenfeld_diagnostik.csv",
+            mime="text/csv",
+        )
+
     with st.expander("Vad är PH-antagandet?"):
         st.write(
             "Cox-modellen antar att effekten av varje faktor är konstant över tid (proportional hazards). "

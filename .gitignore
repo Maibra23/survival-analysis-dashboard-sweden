@@ -20,8 +20,11 @@ env/
 # Streamlit
 .streamlit/secrets.toml
 
-# Data files
-*.csv
+# Data files (exclude temp/scratch CSVs but keep deployment data)
+# *.csv  # Commented out to allow deployment data
+data/processed/*.csv
+!data/raw/*.csv
+!data/simulated/*.csv
 
 # OS
 .DS_Store
