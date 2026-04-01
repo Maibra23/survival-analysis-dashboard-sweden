@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from dashboard.components.security import safe_error
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 import numpy as np
@@ -99,7 +100,11 @@ def render() -> None:
         _ = _load_all()
         cox_model, cox_df, covariates = _fit_cox(domain)
     except Exception as e:
-        st.error(f"Kunde inte anpassa modellen för vald domän: {e}")
+        safe_error(
+            "Kunde inte anpassa modellen för vald domän.",
+            e,
+            context="advanced_explorer.fit_cox",
+        )
         st.stop()
 
     # -----------------------------
@@ -109,7 +114,11 @@ def render() -> None:
     try:
         hr_df = compute_hazard_ratios(cox_model)
     except Exception as e:
-        st.error(f"Kunde inte beräkna riskkvoter: {e}")
+        safe_error(
+            "Kunde inte beräkna riskkvoter.",
+            e,
+            context="advanced_explorer.compute_hazard_ratios",
+        )
         st.stop()
 
     if hr_df is None or len(hr_df) == 0:
@@ -191,7 +200,11 @@ def render() -> None:
         )
         ph_df = ph.get("ph_test_results", pd.DataFrame())
     except Exception as e:
-        st.error(f"Kunde inte beräkna Schoenfeld-test: {e}")
+        safe_error(
+            "Kunde inte beräkna Schoenfeld-test.",
+            e,
+            context="advanced_explorer.check_ph",
+        )
         ph_df = pd.DataFrame()
 
     if ph_df is None or len(ph_df) == 0:
@@ -239,7 +252,7 @@ def render() -> None:
 
     with st.expander("Vad är AIC och varför jämförs modeller?"):
         st.markdown("""
-**AIC (Akaike Information Criterion):**
+**AIC (Akaikes informationskriterium):**
 
 AIC är ett mått på hur väl en statistisk modell balanserar:
 1. **Passform** — hur väl modellen förklarar data
@@ -270,6 +283,7 @@ Prova en annan domän eller kontrollera datavalideringen.
         """)
 
     aft_df = cox_df[["duration_months", "event_observed"] + covariates].dropna().copy()
+    aft_df["duration_months"] = aft_df["duration_months"].clip(lower=0.5)
 
     # Check data quality before fitting
     if len(aft_df) < 50:
@@ -428,7 +442,11 @@ faktorer påverkar den förväntade relationsvaraktigheten.
         with st.spinner("Beräknar prediktion..."):
             pred = predict_survival_curve(cox_model, covariate_dict)
     except Exception as e:
-        st.error(f"Kunde inte beräkna predikterad kurva: {e}")
+        safe_error(
+            "Kunde inte beräkna predikterad kurva.",
+            e,
+            context="advanced_explorer.predict_survival_curve",
+        )
         st.stop()
 
     if pred is None or len(pred) == 0:

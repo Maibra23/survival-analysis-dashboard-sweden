@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from scripts.loader import load_all_domains
 from models.survival_models import _prepare_domain_df, get_domain_covariates
@@ -15,6 +16,12 @@ from scripts.features import engineer_features
 
 
 DOMAIN_OPTIONS = ["romantisk", "arbetsplats", "vanskap"]
+
+DOMAIN_CONTEXT_PHRASE = {
+    "romantisk": "romantiska relationer",
+    "arbetsplats": "arbetsplatsrelationer",
+    "vanskap": "vänskapsrelationer",
+}
 
 
 COVARIATE_LABELS = {
@@ -216,7 +223,11 @@ def render() -> None:
     try:
         df = _prepare_competing_risks_df(domain)
     except Exception as e:
-        st.error(f"Kunde inte förbereda data: {e}")
+        safe_error(
+            "Kunde inte förbereda data för konkurrerande risker.",
+            e,
+            context="competing_risks.prepare_data",
+        )
         st.stop()
 
     # --- Visual 9/Stacked CIF chart ---
@@ -224,7 +235,11 @@ def render() -> None:
         with st.spinner("Beräknar kumulativa incidenser..."):
             cifs = compute_all_cifs(df, "duration_months", "event_type")
     except Exception as e:
-        st.error(f"Kunde inte beräkna kumulativa incidenser: {e}")
+        safe_error(
+            "Kunde inte beräkna kumulativa incidenser.",
+            e,
+            context="competing_risks.compute_cifs",
+        )
         st.stop()
 
     if not cifs:
@@ -366,7 +381,11 @@ förväntas avslutas på grund av konflikt inom 5 år.
                 cause=selected_cause,
             )
     except Exception as e:
-        st.warning(f"Kunde inte anpassa Cox-modell för vald orsak: {e}")
+        safe_warning(
+            "Kunde inte anpassa Cox-modell för vald orsak.",
+            e,
+            context="competing_risks.fit_cause_specific_cox",
+        )
         st.stop()
 
     summary = cox.summary.copy()
@@ -403,9 +422,9 @@ förväntas avslutas på grund av konflikt inom 5 år.
             y=hr_df["label"],
             orientation="h",
             marker_color=bar_colors,
-            text=[f"HR={v:.2f}" for v in hr_df["hr"].values],
+            text=[f"RK={v:.2f}" for v in hr_df["hr"].values],
             textposition="outside",
-            hovertemplate="%{y}<br>HR=%{customdata:.3f}<extra></extra>",
+            hovertemplate="%{y}<br>RK=%{customdata:.3f}<extra></extra>",
             customdata=hr_df["hr"],
         )
     )
@@ -444,3 +463,62 @@ förväntas avslutas på grund av konflikt inom 5 år.
         "Denna analys visar vilka faktorer som ökar eller minskar risken\n"
         "för just denna specifika orsak, jämfört med alla andra orsaker."
     )
+
+    with st.expander("Hur tolkar jag detta diagram?"):
+        st.markdown(
+            """
+**Vad visar diagrammet?**
+
+Varje stapel representerar en riskfaktor för den valda orsaken. Längden visar
+hur mycket faktorn påverkar risken:
+
+| Stapelriktning | Betydelse |
+|----------------|-----------|
+| **Åt höger (röd)** | Ökar risken för denna orsak |
+| **Åt vänster (grön)** | Minskar risken för denna orsak |
+| **Vid noll** | Ingen påverkan |
+
+**Så läser du riskkvoten (RK):**
+
+- **RK = 1,0**: Ingen effekt
+- **RK = 1,5**: 50 % högre risk
+- **RK = 2,0**: Dubbelt så hög risk
+- **RK = 0,5**: Halva risken (skyddande)
+
+**Viktigt att komma ihåg:**
+
+Detta är en *orsaksspecifik* analys. Till skillnad från den vanliga Cox-modellen
+(som mäter risk för *något* avslut) mäter denna modell risken för just den
+valda orsaken medan de andra orsakerna behandlas som censurering.
+            """
+        )
+
+    cause_label = _cause_display_name(selected_cause)
+    domain_phrase = DOMAIN_CONTEXT_PHRASE.get(domain, domain)
+    if len(hr_df) == 0:
+        st.warning("Inga riskkvoter kunde visas för denna orsak.")
+    elif len(hr_df) == 1:
+        row = hr_df.iloc[0]
+        st.info(
+            f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
+            f"**{domain_phrase}** visar enbart faktorn **{row['label']}** en riskkvot "
+            f"RK = **{row['hr']:.2f}** (jämfört med referensnivån för den faktorn)."
+        )
+    else:
+        idx_max = hr_df["hr"].idxmax()
+        idx_min = hr_df["hr"].idxmin()
+        risk_row = hr_df.loc[idx_max]
+        prot_row = hr_df.loc[idx_min]
+        if idx_max == idx_min:
+            st.info(
+                f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
+                f"**{domain_phrase}** har alla faktorer samma skattade RK i denna körning "
+                f"(RK = **{risk_row['hr']:.2f}** för **{risk_row['label']}**)."
+            )
+        else:
+            st.info(
+                f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
+                f"**{domain_phrase}** ökar **{risk_row['label']}** (RK = **{risk_row['hr']:.2f}**) "
+                f"risken mest jämfört med referens, medan **{prot_row['label']}** "
+                f"(RK = **{prot_row['hr']:.2f}**) är mest skyddande i denna jämförelse."
+            )

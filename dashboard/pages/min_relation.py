@@ -16,6 +16,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from typing import Optional
+
+from dashboard.components.security import escape_html, safe_error, validate_domain
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 
@@ -190,7 +193,7 @@ def _render_step2_vanskap(theme: str) -> None:
         "Föreningsliv": "foreningsliv",
         "Granne": "granne",
         "Skola": "skola",
-        "Online": "online",
+        "Internet": "online",
     }
     origin = st.selectbox("Hur träffades ni?", list(origin_options.keys()))
     duration_months = st.slider("Hur länge har ni varit vänner? (månader)", 0, 360, 36, step=6)
@@ -220,13 +223,58 @@ STEP2_RENDERERS = {
     "vanskap": _render_step2_vanskap,
 }
 
+SUBTYPE_LABELS = {
+    "aktenskap": "Äktenskap",
+    "samboskap": "Samboskap",
+}
+
+
+def _build_badge_html(domain_label: str, subtype: Optional[str] = None) -> str:
+    """Build badge HTML with escaped text."""
+    safe_domain = escape_html(domain_label)
+    if not subtype:
+        badge_text = safe_domain
+    else:
+        subtype_label = SUBTYPE_LABELS.get(str(subtype).lower(), str(subtype))
+        badge_text = f"{safe_domain} — {escape_html(subtype_label)}"
+    return f'<span class="badge badge-success">{badge_text}</span>'
+
+
+def _is_valid_form_data(domain: str, form_data: Optional[dict]) -> bool:
+    """Return True when session-backed wizard data has the expected shape."""
+    if not isinstance(form_data, dict):
+        return False
+
+    covariates = form_data.get("covariates")
+    duration = form_data.get("duration_months")
+    subtype = form_data.get("subtype")
+
+    if not isinstance(covariates, dict):
+        return False
+    if not isinstance(duration, (int, float)) or duration < 0:
+        return False
+    if domain == "romantisk" and subtype not in (None, "aktenskap", "samboskap"):
+        return False
+    if domain != "romantisk" and subtype is not None:
+        return False
+
+    return True
+
 
 def _render_step2(theme: str) -> None:
     """Render step 2: form for the selected domain."""
-    domain = st.session_state.mr_domain
+    domain = st.session_state.get("mr_domain")
+
+    try:
+        validate_domain(domain, DOMAIN_LABELS.keys())
+    except ValueError:
+        st.session_state.mr_step = 1
+        st.rerun()
+        return
+
     domain_label = DOMAIN_LABELS[domain]
 
-    badge_html = f'<span class="badge badge-success">{domain_label}</span>'
+    badge_html = _build_badge_html(domain_label)
     st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
     st.markdown("Svara på frågorna nedan för att få din personliga uppskattning")
     st.markdown(_step_indicator(2, theme), unsafe_allow_html=True)
@@ -295,7 +343,7 @@ def _render_survival_chart(
             y=[max(0, p - 0.08) for p in curve_df["probability"]],
             mode="lines",
             line={"color": get_color("text_tertiary", theme), "dash": "dash", "width": 1},
-            name="Population",
+            name="Befolkning",
         )
     )
 
@@ -377,15 +425,16 @@ def _render_risk_bars(hr_df: pd.DataFrame, covariate_dict: dict, theme: str) -> 
 
         bar_width = max(20, min(100, int(effect_magnitude * 250)))
 
-        html = (
+        safe_label = escape_html(label)
+        bar_html = (
             f'<div class="risk-bar">'
-            f'<span class="risk-bar-label">{label}</span>'
+            f'<span class="risk-bar-label">{safe_label}</span>'
             f'<div style="height:14px;width:{bar_width}px;border-radius:3px;'
             f'background:{bar_color}"></div>'
             f'<span class="badge {badge_class}">{badge_text}</span>'
             f"</div>"
         )
-        st.markdown(html, unsafe_allow_html=True)
+        st.markdown(bar_html, unsafe_allow_html=True)
 
 
 def _render_time_table(milestones: dict, theme: str) -> None:
@@ -509,19 +558,27 @@ def _render_whatif_scenarios(
 
 def _render_step3(theme: str) -> None:
     """Render step 3: results."""
-    domain = st.session_state.mr_domain
-    form_data = st.session_state.mr_form
+    domain = st.session_state.get("mr_domain")
+    form_data = st.session_state.get("mr_form")
+
+    try:
+        validate_domain(domain, DOMAIN_LABELS.keys())
+    except ValueError:
+        st.session_state.mr_step = 1
+        st.rerun()
+        return
+
+    if not _is_valid_form_data(domain, form_data):
+        st.session_state.mr_step = 1
+        st.rerun()
+        return
+
     covariates = form_data["covariates"]
     duration = form_data["duration_months"]
     subtype = form_data.get("subtype")
 
     domain_label = DOMAIN_LABELS[domain]
-    if subtype:
-        badge_text = f"{domain_label} \u2014 {subtype.capitalize()}"
-    else:
-        badge_text = domain_label
-
-    badge_html = f'<span class="badge badge-success">{badge_text}</span>'
+    badge_html = _build_badge_html(domain_label, subtype)
     st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
     st.markdown(_step_indicator(3, theme), unsafe_allow_html=True)
 
@@ -546,7 +603,11 @@ def _render_step3(theme: str) -> None:
             cox_model, covariates, already_survived_months=duration, horizon_months=horizon
         )
     except Exception as e:
-        st.error(f"Modellfel: {e}")
+        safe_error(
+            "Kunde inte beräkna resultatet just nu. Försök igen om en stund.",
+            e,
+            context="min_relation._render_step3",
+        )
         st.stop()
 
     cond_prob = result["conditional_probability"]
@@ -631,7 +692,9 @@ varat den tid du angav — det betyder att vi räknar med att ni redan "klarat" 
 
 def render() -> None:
     """Render the Min Relation page based on current wizard step."""
-    theme = st.session_state.get("theme", "light")
+    from dashboard.components.theme import normalize_theme
+
+    theme = normalize_theme(st.session_state.get("theme", "light"))
 
     # Initialize wizard state
     if "mr_step" not in st.session_state:

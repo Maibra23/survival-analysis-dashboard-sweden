@@ -7,3 +7,13 @@ font = "sans serif"
 
 [client]
 showSidebarNavigation = false
+
+[server]
+# Security: Enable XSRF protection (default, but explicit)
+enableXsrfProtection = true
+# Limit file upload size (default 200MB, reduced for this app)
+maxUploadSize = 10
+
+[browser]
+# Privacy: Disable anonymous usage statistics
+gatherUsageStats = false

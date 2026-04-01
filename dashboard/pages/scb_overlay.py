@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 import numpy as np
@@ -102,13 +103,21 @@ verkligheten korrekt.
     try:
         edu = _load_education()
     except Exception as e:
-        st.warning(f"Datafil saknas: scb_education_levels.csv ({e})")
+        safe_warning(
+            "Datafil saknas: scb_education_levels.csv.",
+            e,
+            context="scb_overlay.load_education",
+        )
         edu = None
 
     try:
         sim = _load_simulated()
     except Exception as e:
-        st.error(f"Kunde inte ladda simulerad data: {e}")
+        safe_error(
+            "Kunde inte ladda simulerad data.",
+            e,
+            context="scb_overlay.load_simulated",
+        )
         st.stop()
 
     if edu is not None:
@@ -200,7 +209,11 @@ verkligheten korrekt.
     try:
         div = _load_divorce_age()
     except Exception as e:
-        st.warning(f"Datafil saknas: scb_divorce_by_age.csv ({e})")
+        safe_warning(
+            "Datafil saknas: scb_divorce_by_age.csv.",
+            e,
+            context="scb_overlay.load_divorce_age",
+        )
         div = None
 
     if div is not None:
@@ -257,7 +270,11 @@ verkligheten korrekt.
     try:
         monthly = _load_monthly()
     except Exception as e:
-        st.warning(f"Datafil saknas: scb_marriage_divorce_monthly.csv ({e})")
+        safe_warning(
+            "Datafil saknas: scb_marriage_divorce_monthly.csv.",
+            e,
+            context="scb_overlay.load_monthly",
+        )
         monthly = None
 
     if monthly is not None:
@@ -317,7 +334,11 @@ verkligheten korrekt.
     try:
         dur = _load_duration()
     except Exception as e:
-        st.warning(f"Datafil saknas: scb_marriage_duration.csv ({e})")
+        safe_warning(
+            "Datafil saknas: scb_marriage_duration.csv.",
+            e,
+            context="scb_overlay.load_duration",
+        )
         dur = None
 
     if dur is not None:

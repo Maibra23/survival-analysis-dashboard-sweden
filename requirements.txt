@@ -1,9 +1,18 @@
+# Core dependencies with security-patched versions
 lifelines>=0.30.0
 pandas>=2.0.0
 numpy>=1.24.0
 plotly>=5.20.0
-streamlit>=1.40.0
-requests>=2.31.0
+# 1.51+ needs Python 3.10+ on PyPI; on 3.9 the resolver only sees up to 1.50.x
+streamlit>=1.54.0; python_version >= "3.10"
+streamlit>=1.48.0,<1.51; python_version < "3.10"
+# 2.33+ and Pillow 12+ publish wheels only for Python 3.10+
+requests>=2.33.0; python_version >= "3.10"
+requests>=2.32.0; python_version < "3.10"
+pillow>=12.1.1; python_version >= "3.10"
+pillow>=10.0.0; python_version < "3.10"
 scipy>=1.12.0
-pytest>=8.0.0
 pyyaml>=6.0.0
+
+# Development dependencies
+pytest>=8.0.0

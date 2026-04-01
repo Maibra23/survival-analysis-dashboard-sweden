@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from scripts.loader import load_all_domains
 from models.survival_models import _prepare_domain_df, get_domain_covariates
@@ -147,7 +148,11 @@ def render() -> None:
     try:
         df = _prepare_subgroup_df(domain, group_col)
     except Exception as e:
-        st.error(f"Kunde inte förbereda undergrupper: {e}")
+        safe_error(
+            "Kunde inte förbereda undergrupper.",
+            e,
+            context="subgroup_comparison.prepare_subgroup_df",
+        )
         st.stop()
 
     # Basic edge-case guard: need at least 2 groups
@@ -166,7 +171,11 @@ def render() -> None:
                 group_col=group_col,
             )
     except Exception as e:
-        st.error(f"Kunde inte anpassa KM per grupp: {e}")
+        safe_error(
+            "Kunde inte anpassa Kaplan-Meier per grupp.",
+            e,
+            context="subgroup_comparison.fit_km_by_group",
+        )
         st.stop()
 
     template = get_plotly_template(theme)
@@ -281,7 +290,11 @@ def render() -> None:
             )
             p_value = float(lr["p_value"])
     except Exception as e:
-        st.warning(f"Kunde inte beräkna log-rank test: {e}")
+        safe_warning(
+            "Kunde inte beräkna log-rank test.",
+            e,
+            context="subgroup_comparison.log_rank",
+        )
         st.stop()
 
     st.markdown(f"Log-rank p-värde: {p_value:.4f}")

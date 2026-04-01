@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from dashboard.components.security import safe_error
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 import numpy as np
@@ -106,7 +107,11 @@ mot verkliga svenska mönster från SCB.
     try:
         stats = _fit_km_all_domains()
     except Exception as e:
-        st.error(f"Kunde inte ladda översikt: {e}")
+        safe_error(
+            "Kunde inte ladda översikten just nu.",
+            e,
+            context="overview.render",
+        )
         st.stop()
 
     # Metric cards

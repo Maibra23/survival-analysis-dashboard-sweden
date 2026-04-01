@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 import numpy as np
@@ -39,7 +40,9 @@ def _load_sensitivity() -> pd.DataFrame:
 
 
 def render() -> None:
-    theme = st.session_state.get("theme", "light")
+    from dashboard.components.theme import normalize_theme
+
+    theme = normalize_theme(st.session_state.get("theme", "light"))
     st.title("Modellvalidering")
 
     try:
@@ -49,7 +52,11 @@ def render() -> None:
         with st.spinner("Validerar modellparametrar..."):
             validation_df = validate_against_truth(cox_models)
     except Exception as e:
-        st.error(f"Kunde inte anpassa modeller eller skapa validering: {e}")
+        safe_error(
+            "Kunde inte anpassa modeller eller skapa validering.",
+            e,
+            context="model_validation.render",
+        )
         st.stop()
 
     if validation_df is None or len(validation_df) == 0:
@@ -315,7 +322,11 @@ tillförlitlighet.
     try:
         sens = _load_sensitivity()
     except Exception as e:
-        st.warning(f"Sensitivitetsfil saknas eller kunde inte läsas: {e}")
+        safe_warning(
+            "Sensitivitetsfil saknas eller kunde inte läsas.",
+            e,
+            context="model_validation.load_sensitivity",
+        )
         st.stop()
 
     needed_cols = {"seed", "domain", "median_duration"}

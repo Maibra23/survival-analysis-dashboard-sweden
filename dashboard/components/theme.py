@@ -9,6 +9,11 @@ import streamlit as st
 from config.theme_tokens import TOKENS
 
 
+def normalize_theme(theme: str) -> str:
+    """Return a supported theme name."""
+    return theme if theme in ("light", "dark") else "light"
+
+
 def hex_to_rgba(hex_color: str, alpha: float) -> str:
     """Convert a hex color (#RRGGBB) to rgba() string for Plotly.
 
@@ -40,7 +45,8 @@ def render_theme_toggle() -> str:
     if "theme" not in st.session_state:
         st.session_state.theme = "light"
 
-    theme = st.session_state.theme
+    theme = normalize_theme(st.session_state.theme)
+    st.session_state.theme = theme
     is_dark = theme == "dark"
 
     _, toggle_col = st.columns([8, 1])
@@ -63,6 +69,8 @@ def apply_theme(theme: str) -> None:
     Args:
         theme: 'light' or 'dark'.
     """
+    theme = normalize_theme(theme)
+
     bg_primary = TOKENS["bg_primary"][theme]
     bg_secondary = TOKENS["bg_secondary"][theme]
     bg_tertiary = TOKENS["bg_tertiary"][theme]
@@ -340,6 +348,8 @@ def get_plotly_template(theme: str) -> dict:
     Returns:
         Dict with paper_bgcolor, plot_bgcolor, font, xaxis, yaxis settings.
     """
+    theme = normalize_theme(theme)
+
     # Plot background should match app primary background.
     # Task verification expects dark mode Plotly bg to be #0E1117.
     bg = TOKENS["bg_primary"][theme]
@@ -365,4 +375,5 @@ def get_color(token: str, theme: str) -> str:
     Returns:
         Hex color string.
     """
+    theme = normalize_theme(theme)
     return TOKENS[token][theme]
