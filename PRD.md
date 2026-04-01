@@ -63,7 +63,11 @@ The implementation addresses known methodological pitfalls documented in the SA 
 
 ## Deployment
 
-Target deployment via **Streamlit Cloud** with the repository connected to GitHub. No database required — all data is generated on-the-fly or loaded from pre-simulated CSV files.
+Deployed on **Streamlit Community Cloud** with the repository connected to GitHub.
+
+**Live URL:** https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/
+
+No database required — all data is generated on-the-fly or loaded from pre-simulated CSV files.
 
 ## Technology Stack
 

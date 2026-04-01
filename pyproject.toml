@@ -5,6 +5,10 @@ description = "Interactive survival analysis dashboard exploring relationship du
 requires-python = ">=3.10"
 license = {text = "MIT"}
 
+[project.urls]
+Homepage = "https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/"
+Repository = "https://github.com/Maibra23/survival-analysis-dashboard-sweden"
+
 [build-system]
 requires = ["setuptools>=68.0"]
 build-backend = "setuptools.backends._legacy:_Backend"

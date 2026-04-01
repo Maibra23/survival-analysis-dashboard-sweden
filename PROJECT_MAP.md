@@ -121,6 +121,11 @@ graph TB
 | tests/test_models.py | DONE | 27 tests |
 | tests/test_theme.py | DONE | 22 tests |
 
+## Deployment
+
+- **Streamlit Community Cloud:** https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/
+- **Source:** GitHub repo connected in the Cloud workspace; entrypoint `dashboard/app.py` on branch `master`.
+
 ## Summary
 
 - **DONE**: 24 files

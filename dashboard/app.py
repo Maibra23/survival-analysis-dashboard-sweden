@@ -62,4 +62,8 @@ with st.sidebar.expander("Datakatalog"):
     st.markdown("**Händelse:** 1 = relation avslutad, 0 = pågår")
     st.markdown("**Källa:** Simulerad data kalibrerad mot SCB")
 
+st.sidebar.markdown(
+    "[Liveversion (Streamlit Cloud)](https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/)"
+)
+
 PAGES[selected_page].render()

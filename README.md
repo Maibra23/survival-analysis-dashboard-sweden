@@ -7,6 +7,8 @@ This repo is designed to be:
 - Methodologically explicit (assumptions, known biases, validation)
 - A strong portfolio artifact for data science / applied statistics / analytics engineering roles
 
+**Live app (Streamlit Community Cloud):** https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/
+
 ---
 
 ## What you can do in the dashboard
