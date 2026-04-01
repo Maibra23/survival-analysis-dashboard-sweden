@@ -57,6 +57,52 @@ def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Översikt")
 
+    # Project introduction
+    st.markdown("""
+    Välkommen till **Svensk Relationsanalys** — en interaktiv dashboard som analyserar
+    hur länge olika typer av relationer håller i Sverige med hjälp av överlevnadsanalys.
+    """)
+
+    with st.expander("📖 Om projektet och hur det hjälper dig", expanded=False):
+        st.markdown("""
+**Vad är detta?**
+
+Detta är ett verktyg för att utforska mönster i svenska relationer baserat på
+statistiska modeller kalibrerade mot SCB:s (Statistiska centralbyråns) officiella data.
+
+**Tre relationstyper analyseras:**
+- **Romantiska relationer** — Äktenskap och samboskap
+- **Arbetsplatsrelationer** — Anställningsförhållanden
+- **Vänskapsrelationer** — Sociala band utanför familj och arbete
+
+**Vad kan du göra här?**
+
+| Sida | Beskrivning |
+|------|-------------|
+| **Min Relation** | Beräkna överlevnadssannolikhet för din specifika situation |
+| **Överlevnadskurvor** | Se hur relationerna förändras över tid |
+| **Riskfunktioner** | Identifiera kritiska perioder med hög risk |
+| **Konkurrerande risker** | Analysera olika orsaker till relationsavslut |
+| **Modellvalidering** | Kontrollera modellens tillförlitlighet |
+| **SCB Aggregatdata** | Jämför med officiell svensk statistik |
+| **Avancerad Analys** | Fördjupad analys med egna parametrar |
+
+**Exempel på användning:**
+- *"Hur påverkar barn sannolikheten att ett äktenskap håller?"*
+- *"Vilken period är mest kritisk för nyanställda?"*
+- *"Hur skiljer sig skilsmässorisken mellan storstäder och landsbygd?"*
+
+**Metodologi:**
+Dashboarden använder etablerade statistiska metoder (Kaplan-Meier, Cox-regression)
+som är standard inom epidemiologi och demografi. Data är simulerad men kalibrerad
+mot verkliga svenska mönster från SCB.
+
+**Viktigt att veta:**
+- Resultaten visar statistiska mönster på gruppnivå, inte individuella förutsägelser
+- Modellerna är förenklade representationer av verkligheten
+- Använd insikterna som ett komplement till, inte ersättning för, eget omdöme
+        """)
+
     try:
         stats = _fit_km_all_domains()
     except Exception as e:

@@ -235,6 +235,27 @@ def render() -> None:
 
     # --- PH diagnostics ---
     with st.expander("Diagnostik"):
+        st.markdown("""
+**Vad är PH-diagnostik (Proportional Hazards)?**
+
+Cox-modellen antar att effekten av varje riskfaktor är konstant över tid.
+Till exempel: om "har barn" minskar skilsmässorisken med 20%, antar modellen
+att denna minskning gäller lika mycket efter 1 år som efter 10 år.
+
+**Så tolkar du tabellen:**
+- **p-värde < 0.05** = Antagandet kan vara brutet (varning visas)
+- **p-värde ≥ 0.05** = Antagandet verkar hålla
+
+**Vad betyder det om antagandet är brutet?**
+Det betyder att faktorns effekt förändras över tid. Till exempel kanske
+barn har störst skyddande effekt under de första åren, men mindre effekt senare.
+
+**Exempel:**
+Om "Ålder vid giftermål" visar p-värde 0.02 och "Brutet? Ja", betyder det att
+åldereffekten varierar över äktenskapets längd — kanske har ålder större betydelse
+tidigt i äktenskapet än senare.
+        """)
+
         for domain in selected_domains:
             cfg = DOMAIN_CONFIG[domain]
             cox = domain_data[domain]["cox"]
@@ -276,5 +297,27 @@ pågår vid varje tidpunkt.
 - **Det skuggade området:** Visar osäkerhetsmarginalen i beräkningen. Tänk på det som
   "vi är ganska säkra på att det verkliga värdet ligger någonstans inom detta område."
 - **Bredare band = större osäkerhet:** Ju bredare bandet är, desto mindre säkra är vi
-  på den exakta sannolikheten."""
+  på den exakta sannolikheten.
+
+---
+
+**Praktiska tolkningsexempel:**
+
+| Observation | Tolkning |
+|-------------|----------|
+| Kurvan vid 0.85 efter 24 mån | 85% av relationerna pågår efter 2 år |
+| Brant fall 0-12 månader | Kritisk period — många relationer avslutas tidigt |
+| Median = 72 månader | Hälften av relationerna varar minst 6 år |
+| Platt kurva efter 120 mån | Relationer som varat 10 år är mycket stabila |
+
+**Jämförelse mellan domäner:**
+- *Romantiska relationer* har ofta högre överlevnad långsiktigt (färre avslutas)
+- *Arbetsplatsrelationer* visar ofta brant fall tidigt (provanställning, korttidskontrakt)
+- *Vänskapsrelationer* varierar kraftigt beroende på definition och mätmetod
+
+**Exempel på användning:**
+> "Om jag vill veta chansen att mitt äktenskap håller i 5 år, tittar jag på
+> den romantiska kurvan vid 60 månader. Om värdet är 0.75 betyder det att
+> 75% av liknande äktenskap fortfarande pågår efter 5 år."
+"""
         )

@@ -44,6 +44,57 @@ def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("SCB Aggregatdata")
 
+    st.markdown("""
+    Denna sida visar hur väl den simulerade datan stämmer överens med verklig
+    svensk statistik från **Statistiska centralbyrån (SCB)**. God överensstämmelse
+    ger förtroende för att modellens resultat är realistiska.
+    """)
+
+    with st.expander("📊 Hur använder jag denna sida?", expanded=False):
+        st.markdown("""
+**Syftet med SCB-jämförelsen:**
+
+Vår analysmodell bygger på simulerad data som är kalibrerad mot verkliga svenska
+förhållanden. Denna sida låter dig verifiera att simuleringen representerar
+verkligheten korrekt.
+
+**De fyra jämförelserna:**
+
+1. **Utbildningsfördelning**
+   - *Fråga:* Har simuleringen rätt mix av utbildningsnivåer?
+   - *Viktigt eftersom:* Utbildning påverkar både äktenskapsålder och skilsmässorisk
+   - *Så tolkar du:* Staplar nära varandra = god kalibrering
+
+2. **Skilsmässor per åldersgrupp**
+   - *Fråga:* Matchar simuleringens åldersfördelning verkligheten?
+   - *Viktigt eftersom:* Skilsmässomönster varierar kraftigt med ålder
+   - *Så tolkar du:* Mörkare färger visar fler skilsmässor
+
+3. **Giftermål och skilsmässor per månad**
+   - *Fråga:* Fångar modellen säsongsvariationer?
+   - *Viktigt eftersom:* Visar externa faktorer (pandemi, säsong)
+   - *Så tolkar du:* Toppar i juni-augusti = sommarbröllop
+
+4. **Äktenskapets medelvaraktighet**
+   - *Fråga:* Stämmer simuleringens varaktigheter med verkligheten?
+   - *Viktigt eftersom:* Direkt validering av modellens kärnresultat
+   - *Så tolkar du:* Trend uppåt = par väntar längre innan skilsmässa
+
+**Praktiska tolkningsexempel:**
+
+| Observation | Tolkning |
+|-------------|----------|
+| Simuleringen visar 28% högskoleutbildade, SCB visar 30% | Acceptabelt — 2 procentenheters avvikelse |
+| Åldersgrupp 35-44 har flest skilsmässor | Matchar kända mönster — modellen fångar verkligheten |
+| Dipp i giftermål 2020 | Pandemieffekt synlig i SCB-data |
+| Medelvaraktighet ~11.5 år | Jämför med simuleringens medianskattningar |
+
+**Datakällor:**
+- SCB Utbildningsregistret (UF0506)
+- SCB Befolkningsstatistik (BE0101)
+- SCB Statistikdatabasen via pxweb API
+        """)
+
     template = get_plotly_template(theme)
 
     # --- Visual 13: Education distribution comparison ---

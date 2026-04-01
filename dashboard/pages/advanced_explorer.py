@@ -227,7 +227,47 @@ def render() -> None:
     # Section C: Model Comparison (AIC)
     # -----------------------------
     st.subheader("Modelljämförelse (AIC)")
+
+    with st.expander("Vad är AIC och varför jämförs modeller?"):
+        st.markdown("""
+**AIC (Akaike Information Criterion):**
+
+AIC är ett mått på hur väl en statistisk modell balanserar:
+1. **Passform** — hur väl modellen förklarar data
+2. **Enkelhet** — straffar för många parametrar (överanpassning)
+
+**De tre modellerna som jämförs:**
+
+| Modell | Antagande om varaktighet | Bäst för |
+|--------|--------------------------|----------|
+| **Weibull** | Risk ökar eller minskar monotont | De flesta relationsdata |
+| **LogNormal** | Risk ökar först, minskar sedan | Processer med "mognad" |
+| **LogLogistic** | Liknande LogNormal, flexiblare svansar | Heterogena populationer |
+
+**Så tolkar du resultatet:**
+- **Lägre AIC = bättre modell** för denna data
+- Skillnad < 2: Modellerna är likvärdiga
+- Skillnad 2-10: Viss evidens för bättre modell
+- Skillnad > 10: Stark evidens för bättre modell
+
+**Exempel:**
+Om Weibull visar AIC 15000 och LogNormal visar AIC 15500, är Weibull
+betydligt bättre anpassad till denna data (skillnad 500).
+
+**Varför visas ibland inga resultat?**
+Om data har extrema värden, många censurerade observationer, eller
+numeriska problem kan modellerna misslyckas med att konvergera.
+Prova en annan domän eller kontrollera datavalideringen.
+        """)
+
     aft_df = cox_df[["duration_months", "event_observed"] + covariates].dropna().copy()
+
+    # Check data quality before fitting
+    if len(aft_df) < 50:
+        st.warning(f"För få observationer ({len(aft_df)}) för tillförlitlig modelljämförelse.")
+    elif aft_df["event_observed"].sum() < 10:
+        st.warning("För få händelser i data för tillförlitlig modelljämförelse.")
+
     aic_rows = []
     models = [
         ("Weibull AFT", WeibullAFTFitter()),
@@ -239,13 +279,21 @@ def render() -> None:
             try:
                 model.fit(aft_df, duration_col="duration_months", event_col="event_observed")
                 aic = float(getattr(model, "AIC_", np.nan))
-            except Exception:
+            except Exception as e:
                 aic = np.nan
             aic_rows.append({"modell": name, "aic": aic})
 
     aic_df = pd.DataFrame(aic_rows)
     if aic_df["aic"].notna().sum() == 0:
-        st.warning("Kunde inte beräkna AIC för de parametriska modellerna.")
+        st.warning(
+            "Kunde inte beräkna AIC för de parametriska modellerna. "
+            "Detta kan bero på numeriska problem i data (extrema värden, "
+            "för få händelser, eller konvergensproblem). Prova att byta domän."
+        )
+        st.info(
+            "**Felsökning:** Kontrollera 'Modellvalidering'-sidan för att "
+            "verifiera att underliggande data är korrekt."
+        )
     else:
         best = aic_df.loc[aic_df["aic"].idxmin(), "modell"] if aic_df["aic"].notna().any() else None
         colors = [
@@ -282,12 +330,65 @@ def render() -> None:
                 }
             },
         )
-        st.caption("Lägre AIC innebär bättre anpassning.")
+        if best:
+            st.success(f"**{best}** har lägst AIC och passar data bäst.")
+        st.caption("Lägre AIC innebär bättre anpassning. Markerad stapel visar bästa modellen.")
 
     # -----------------------------
     # Section D: Raw Covariate Sliders + predicted curve
     # -----------------------------
     st.subheader("Prediktion med kovariater")
+
+    with st.expander("Hur använder jag prediktionsverktyget?"):
+        st.markdown("""
+**Vad gör detta verktyg?**
+
+Prediktionsverktyget låter dig skapa en personlig överlevnadskurva baserad på
+specifika egenskaper. Justera reglagen/kryssrutorna för att se hur olika
+faktorer påverkar den förväntade relationsvaraktigheten.
+
+**Så använder du verktyget:**
+
+1. **Ställ in egenskaperna** — Justera varje faktor till det värde som matchar din situation
+2. **Läs kurvan** — Y-axeln visar sannolikheten att relationen fortfarande pågår
+3. **Tolka osäkerheten** — Det skuggade området visar osäkerhetsmarginalen
+
+**Kovariatförklaringar (beroende på domän):**
+
+**Romantiska relationer:**
+| Kovariat | Beskrivning | Effekt |
+|----------|-------------|--------|
+| Ålder vid giftermål | Hur gammal vid vigseln | Högre ålder = stabilare |
+| Utbildningsskillnad | Olika utbildningsnivå | Skillnad = ökad risk |
+| Har barn | Gemensamma barn | Barn = skyddande faktor |
+| Samkönat par | Samma kön | Varierar (data begränsad) |
+| Storstadsområde | Bor i storstad | Ofta högre skilsmässorisk |
+| Andra+ giftermålet | Omgifte | Ökad risk för upplösning |
+
+**Arbetsplatsrelationer:**
+| Kovariat | Beskrivning | Effekt |
+|----------|-------------|--------|
+| Privat sektor | Inte offentlig anställning | Ofta högre omsättning |
+| Ålder vid anställning | Hur gammal vid start | Varierar |
+| Högskoleutbildning | Akademisk examen | Ofta stabilare |
+| Storföretag | Stor arbetsgivare | Ofta stabilare |
+| Visstidsanställning | Tidsbegränsad | Hög risk för avslut |
+
+**Tolkningsexempel:**
+
+*Scenario 1: Ungt par utan barn i storstad*
+> Ålder vid giftermål: 25, Har barn: Nej, Storstadsområde: Ja
+> → Kurvan visar lägre överlevnad (högre skilsmässorisk)
+
+*Scenario 2: Äldre par med barn på landsbygd*
+> Ålder vid giftermål: 35, Har barn: Ja, Storstadsområde: Nej
+> → Kurvan visar högre överlevnad (lägre skilsmässorisk)
+
+**Viktigt att komma ihåg:**
+- Detta är statistiska mönster, inte individuella förutsägelser
+- Många faktorer som påverkar relationer finns inte med i modellen
+- Använd resultaten som vägledning, inte som definitiva svar
+        """)
 
     covariate_dict: dict[str, float] = {}
     for cov in covariates:
@@ -378,4 +479,86 @@ def render() -> None:
             }
         },
     )
+
+    # Dynamic interpretation based on current selection
+    st.markdown("---")
+    st.markdown("**Tolkning av din prediktion:**")
+
+    # Calculate key statistics from prediction
+    if len(pred) > 0:
+        # Find survival at key time points
+        def get_survival_at(months: float) -> float:
+            idx = (np.abs(x - months)).argmin()
+            return float(y[idx]) if idx < len(y) else np.nan
+
+        surv_12 = get_survival_at(12)
+        surv_60 = get_survival_at(60)
+        surv_120 = get_survival_at(120)
+
+        # Find approximate median (where survival crosses 0.5)
+        median_idx = np.where(y <= 0.5)[0]
+        median_months = float(x[median_idx[0]]) if len(median_idx) > 0 else np.nan
+
+        # Build interpretation message
+        domain_name = DOMAIN_CONFIG[domain]["label"].lower()
+
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.metric("1 år", f"{surv_12:.0%}" if np.isfinite(surv_12) else "—")
+        with col2:
+            st.metric("5 år", f"{surv_60:.0%}" if np.isfinite(surv_60) else "—")
+        with col3:
+            st.metric("10 år", f"{surv_120:.0%}" if np.isfinite(surv_120) else "—")
+
+        # Narrative interpretation
+        active_factors = []
+        protective_factors = []
+
+        # Identify key active settings
+        if domain == "romantisk":
+            if covariate_dict.get("has_children", 0) == 1:
+                protective_factors.append("har barn")
+            if covariate_dict.get("same_sex_couple", 0) == 1:
+                active_factors.append("samkönat par")
+            if covariate_dict.get("region_storstadsomrade", 0) == 1:
+                active_factors.append("storstadsområde")
+            if covariate_dict.get("marriage_order_2plus", 0) == 1:
+                active_factors.append("omgifte")
+            if covariate_dict.get("education_mismatch", 0) == 1:
+                active_factors.append("utbildningsskillnad")
+            age = covariate_dict.get("age_at_marriage", 30)
+            if age < 25:
+                active_factors.append(f"ung ålder ({age:.0f} år)")
+            elif age > 35:
+                protective_factors.append(f"mogen ålder ({age:.0f} år)")
+        elif domain == "arbetsplats":
+            if covariate_dict.get("contract_visstid", 0) == 1:
+                active_factors.append("visstidsanställning")
+            if covariate_dict.get("education_hogskola", 0) == 1:
+                protective_factors.append("högskoleutbildning")
+            if covariate_dict.get("company_storforetag", 0) == 1:
+                protective_factors.append("storföretag")
+
+        # Generate narrative
+        narrative_parts = []
+        if protective_factors:
+            narrative_parts.append(f"Skyddande faktorer: {', '.join(protective_factors)}")
+        if active_factors:
+            narrative_parts.append(f"Riskfaktorer: {', '.join(active_factors)}")
+
+        if narrative_parts:
+            st.info(" | ".join(narrative_parts))
+
+        if np.isfinite(median_months):
+            st.write(
+                f"Med valda inställningar är **medianvaraktigheten** ca **{median_months:.0f} månader** "
+                f"({median_months/12:.1f} år). Det betyder att hälften av liknande {domain_name} "
+                "relationer förväntas pågå längre än så."
+            )
+        else:
+            st.write(
+                f"Med valda inställningar når kurvan inte 50% inom observationsperioden, "
+                f"vilket tyder på relativt stabila {domain_name} relationer."
+            )
+
     st.caption("Detta är den ovillkorliga överlevnadskurvan från tid noll.")

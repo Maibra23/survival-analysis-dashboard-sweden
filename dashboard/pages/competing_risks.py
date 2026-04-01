@@ -55,6 +55,88 @@ def _load_all() -> pd.DataFrame:
     return load_all_domains()
 
 
+def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.DataFrame:
+    """Map engineered feature columns to canonical covariate names.
+
+    This mirrors the logic in survival_models._prepare_domain_df to ensure
+    competing risks analysis uses the same canonical column names.
+    """
+    import pandas as pd
+
+    result = pd.DataFrame()
+    result["duration_months"] = enriched_df["duration_months"]
+    result["event_type"] = enriched_df["event_type"]
+
+    if domain == "romantisk":
+        result["age_at_marriage"] = enriched_df["age_at_marriage"]
+
+        if "education_mismatch" in enriched_df.columns:
+            result["education_mismatch"] = enriched_df["education_mismatch"].astype(int)
+        else:
+            result["education_mismatch"] = (enriched_df["income_ratio"] < 0.67).astype(int)
+
+        result["has_children"] = enriched_df["has_children"]
+        result["same_sex_couple"] = enriched_df["same_sex_couple"]
+        result["foreign_born_either"] = enriched_df["foreign_born_either"]
+
+        # region_storstadsomrade from dummy
+        if "region_type_storstadsomrade" in enriched_df.columns:
+            result["region_storstadsomrade"] = enriched_df["region_type_storstadsomrade"]
+        else:
+            result["region_storstadsomrade"] = 0
+
+        # marriage_order_2plus derived from marriage_order
+        result["marriage_order_2plus"] = (enriched_df["marriage_order"] >= 2).astype(int)
+
+    elif domain == "arbetsplats":
+        if "sector_privat" in enriched_df.columns:
+            result["sector_privat"] = enriched_df["sector_privat"]
+        else:
+            result["sector_privat"] = 0
+
+        result["age_at_start"] = enriched_df["age_at_start"]
+
+        hogskola_kort = enriched_df.get("education_level_hogskola_kort", 0)
+        hogskola_lang = enriched_df.get("education_level_hogskola_lang", 0)
+        if isinstance(hogskola_kort, int):
+            hogskola_kort = pd.Series([hogskola_kort] * len(enriched_df))
+        if isinstance(hogskola_lang, int):
+            hogskola_lang = pd.Series([hogskola_lang] * len(enriched_df))
+        result["education_hogskola"] = ((hogskola_kort == 1) | (hogskola_lang == 1)).astype(int)
+
+        if "company_size_storforetag" in enriched_df.columns:
+            result["company_storforetag"] = enriched_df["company_size_storforetag"]
+        else:
+            result["company_storforetag"] = 0
+
+        result["foreign_born"] = enriched_df["foreign_born"]
+
+        if "contract_type_visstid" in enriched_df.columns:
+            result["contract_visstid"] = enriched_df["contract_type_visstid"]
+        else:
+            result["contract_visstid"] = 0
+
+    elif domain == "vanskap":
+        samma_kommun = enriched_df.get("geographic_proximity_samma_kommun", 0)
+        samma_lan = enriched_df.get("geographic_proximity_samma_lan", 0)
+        if isinstance(samma_kommun, int):
+            samma_kommun = pd.Series([samma_kommun] * len(enriched_df))
+        if isinstance(samma_lan, int):
+            samma_lan = pd.Series([samma_lan] * len(enriched_df))
+        result["geographic_annat_lan"] = (1 - samma_kommun - samma_lan).clip(lower=0).astype(int)
+
+        result["contact_frequency"] = enriched_df["contact_frequency"]
+
+        if "friendship_origin_foreningsliv" in enriched_df.columns:
+            result["origin_foreningsliv"] = enriched_df["friendship_origin_foreningsliv"]
+        else:
+            result["origin_foreningsliv"] = 0
+
+        result["age_at_formation"] = enriched_df["age_at_formation"]
+
+    return result.reset_index(drop=True)
+
+
 @st.cache_data(show_spinner="Förbereder data för konkurrerande risker...")
 def _prepare_competing_risks_df(domain: str) -> pd.DataFrame:
     df_all = _load_all()
@@ -71,13 +153,16 @@ def _prepare_competing_risks_df(domain: str) -> pd.DataFrame:
     # Engineer features on the same raw subset to ensure event_type remains available.
     enriched_df, _ = engineer_features(df_raw)
 
-    # Ensure required columns exist
+    # Map to canonical covariate names (same logic as _prepare_domain_df)
+    result = _map_to_canonical_covariates(enriched_df, domain)
+
+    # Verify all needed columns exist
     needed = ["duration_months", "event_type"] + list(covariates)
-    missing = [c for c in needed if c not in enriched_df.columns]
+    missing = [c for c in needed if c not in result.columns]
     if missing:
         raise ValueError(f"Saknade kolumner efter feature engineering: {missing}")
 
-    result = enriched_df[needed].copy()
+    result = result[needed].copy()
 
     # Basic sanity: durations must be finite and non-negative
     result = result.replace([np.inf, -np.inf], np.nan).dropna(subset=["duration_months", "event_type"])

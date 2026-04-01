@@ -246,11 +246,40 @@ givet att den har hållit fram till dess.
 - **Platt kurva:** Konstant risk oavsett hur länge relationen varat
 - **Stigande kurva:** Ökad risk över tid (ovanligt för relationer)
 
-**Exempel:**
-Om kurvan visar 0.008 vid 24 månader betyder det att ungefär 0.8% av de relationer som
-fortfarande pågår vid 2 år avslutas under den närmaste tiden.
+**Praktiska tolkningsexempel:**
+
+| Tid | Risk (h) | Tolkning |
+|-----|----------|----------|
+| 6 mån | 0.012 | Hög risk — 1.2% av pågående relationer avslutas per månad |
+| 24 mån | 0.005 | Lägre risk — 0.5% avslutas per månad |
+| 120 mån | 0.002 | Stabil — endast 0.2% avslutas per månad |
+
+**Kritiska perioder per domän:**
+
+- **Romantiska relationer:**
+  - År 3-5: "Seven-year itch" — den klassiska skilsmässoperioden
+  - År 0-2: Anpassningsperioden med förhöjd risk
+
+- **Arbetsplatsrelationer:**
+  - Månad 0-6: Provanställning — högsta risken
+  - Månad 6-12: Fortfarande instabil period
+  - Efter 24 mån: Betydligt stabilare
+
+- **Vänskapsrelationer:**
+  - Första året: Avgörande om kontakten upprätthålls
+  - Geografiska förändringar skapar riskspikar
+
+**Stegfunktionen (för romantisk):**
+Den streckade linjen visar den förenklade modell som används i simuleringen.
+Den släta kurvan visar den verkliga skattningen från data. Om de matchar väl
+har simuleringen fångat verkliga mönster.
 
 **Skillnad mot överlevnadskurvan:**
 - Överlevnadskurvan visar *andelen* relationer som fortfarande pågår
 - Riskfunktionen visar *hastigheten* på avslutningar vid varje tidpunkt
+
+**Bandbreddskontrollen:**
+Flytta reglaget för att se mer eller mindre utjämnad kurva:
+- Lägre bandbredd = mer detaljerad men brusigare kurva
+- Högre bandbredd = jämnare men kan missa lokala toppar
         """)

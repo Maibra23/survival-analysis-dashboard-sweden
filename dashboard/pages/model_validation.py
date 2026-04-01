@@ -251,6 +251,41 @@ hur väl modellen återfinner dessa värden.
 
     # --- Visual 12: Sensitivity strip plot ---
     st.subheader("Sensitivitetsanalys")
+
+    with st.expander("Vad mäter sensitivitetsanalysen?"):
+        st.markdown("""
+**Varför behövs sensitivitetsanalys?**
+
+Simulerad data beror på slumpmässiga startvärden (frön). Om resultaten varierar
+kraftigt mellan olika frön kan vi inte lita på dem. Sensitivitetsanalysen visar
+hur stabila våra skattningar är.
+
+**Så tolkar du diagrammet:**
+
+| Observation | Tolkning |
+|-------------|----------|
+| Punkter tätt samlade | Stabila resultat — vi kan lita på dem |
+| Punkter utspridda | Instabila resultat — större osäkerhet |
+| Streckad linje | Huvudsimuleringen (frö 42) — referensvärde |
+
+**Vad visar varje punkt?**
+Varje punkt representerar median varaktighet från en oberoende simulering
+med olika slumpmässigt frö. Om alla punkter ligger nära varandra betyder
+det att resultaten inte beror på slumpen i simuleringen.
+
+**Exempel:**
+Om romantiska relationer visar median 68-72 månader över 5 simuleringar
+(spridning 4 månader), är skattningen stabil.
+
+Om spridningen vore 50-90 månader skulle vi behöva ifrågasätta modellens
+tillförlitlighet.
+
+**Regel för stabilitet:**
+- Spridning < 10% av medianen = Stabil modell
+- Spridning 10-20% = Acceptabel
+- Spridning > 20% = Potentiella problem
+        """)
+
     try:
         sens = _load_sensitivity()
     except Exception as e:
