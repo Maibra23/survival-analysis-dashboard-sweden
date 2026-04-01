@@ -1,50 +1,176 @@
-# Survival Analysis Dashboard — Sweden
+# Survival Analysis Dashboard — Sweden (Portfolio Project)
 
-Interactive dashboard for exploring relationship durations in Sweden using survival analysis methods. Built with Streamlit, lifelines, and Plotly.
+An interactive Streamlit dashboard that explores *relationship durations in Sweden* using core survival analysis techniques (Kaplan–Meier, Cox PH, competing risks, conditional survival), backed by a reproducible simulation engine calibrated against public Swedish aggregate statistics from SCB (Statistics Sweden).
 
-## Domains
+This repo is designed to be:
+- Easy to run locally (no database required)
+- Methodologically explicit (assumptions, known biases, validation)
+- A strong portfolio artifact for data science / applied statistics / analytics engineering roles
 
-1. **Romantiska relationer** — Marriage (aktenskap) and cohabitation (samboskap) duration analysis using piecewise exponential and Weibull models
-2. **Arbetsplatsrelationer** — Employment tenure analysis with gamma frailty and sector stratification
-3. **Vanskaprelationer** — Friendship duration modeling with Weibull decreasing hazard
+---
 
-## Dashboard Pages
+## What you can do in the dashboard
 
-| Page | Description |
-|------|-------------|
-| Oversikt | Key metrics across all domains |
-| Min Relation | Interactive personal survival calculator |
-| Overlevnadskurvor | Kaplan-Meier curves with confidence intervals |
-| Riskfunktioner | Hazard rate visualization |
-| Konkurrerande risker | Cumulative incidence functions |
-| Subgruppsjamforelse | Compare survival across covariates |
-| Modellvalidering | Model fit diagnostics and true vs. estimated parameters |
-| SCB-overlagring | Real SCB data overlay on simulated curves |
-| Avancerad utforskare | Free-form covariate exploration |
+The dashboard is organized into Swedish-language pages (matching the intended audience) and focuses on three domains:
 
-## Setup
+1) **Romantiska relationer**
+   - Subtypes: `romantisk_aktenskap` (marriage) and `romantisk_samboskap` (cohabitation)
+   - Models: piecewise exponential + Weibull, competing risks (e.g., separation/divorce, emigration)
+
+2) **Arbetsplatsrelationer**
+   - Employment tenure / job duration
+   - Includes heterogeneity via gamma frailty; stratification by public/private sector
+
+3) **Vänskap**
+   - Friendship duration (simulated), Weibull with decreasing hazard
+
+Key pages:
+- **Översikt**: summary metrics and cross-domain comparison
+- **Min Relation**: flagship “personal survival calculator” (conditional survival with user-chosen covariates)
+- **Överlevnadskurvor**: Kaplan–Meier curves with confidence intervals
+- **Riskfunktioner**: hazard-rate visualizations
+- **Konkurrerande risker**: cumulative incidence (Aalen–Johansen) per event type
+- **Undergruppsjämförelse**: compare survival across covariates (e.g., education, region, sector)
+- **Modellvalidering**: diagnostics + “true vs estimated” parameter checks against stored ground truth
+- **SCB Aggregatdata**: SCB overlays against simulated curves
+- **Avancerad Analys**: free-form exploration and filtering
+
+---
+
+## Why this is interesting (for observers / recruiters)
+
+This project intentionally demonstrates end-to-end applied survival analysis work:
+
+- **Data engineering**: schema validation, domain-unified loader, feature engineering utilities
+- **Statistical modeling**: KM, Cox PH, parametric survival, competing risks, conditional survival
+- **Simulation that avoids common pitfalls**: true-parameter separation, covariate dependency structure, multi-seed sensitivity
+- **Interpretability**: confidence intervals, hazard plots, subgroup comparisons, calibration diagnostics
+- **Productization**: a navigable Streamlit UI with theming, fast iteration, and a reproducible data pipeline
+
+If you’re evaluating this repo as a portfolio artifact, start with:
+- `METHODOLOGY.md` for assumptions/limitations
+- `PROJECT_MAP.md` for architecture and file map
+- `dashboard/pages/min_relation.py` for the flagship interactive workflow
+- `tests/` for executable verification of critical pieces
+
+---
+
+## Quickstart (Mac / Linux / Windows)
+
+Prerequisites:
+- Python **3.10+** (see `pyproject.toml`)
+
+Create a virtual environment and install dependencies:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # or .venv\Scripts\activate on Windows
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Run
+Generate (or refresh) the simulated datasets:
 
 ```bash
-# Generate simulated data
-python -m scripts.simulate_swedish
+python scripts/simulate_swedish.py
+```
 
-# Launch dashboard
+Run the dashboard:
+
+```bash
 streamlit run dashboard/app.py
 ```
 
-## Data Sources
+Notes:
+- The simulation writes to `data/simulated/` (CSV). The repo already includes example outputs so the app can run immediately, but re-generating is recommended for reproducibility.
+- `dashboard/app.py` contains a note about Streamlit multipage auto-discovery. This project uses an explicit sidebar router inside `dashboard/app.py`, so running that file is the supported entrypoint.
 
-- **SCB Statistikdatabasen** — Real aggregate statistics via pxweb REST API
-- **Simulation engine** — Individual-level data with conditional covariates calibrated to Swedish demographics
+---
 
-## Theme
+## Data: what’s real vs simulated
 
-Supports dual theme (light/dark) with toggle in sidebar. All Plotly charts adapt to the selected theme.
+This repo intentionally mixes:
+
+1) **Real aggregate statistics from SCB (Statistics Sweden)**
+   - Pulled via pxweb REST API and cached as CSVs under `data/raw/`
+   - Used for calibration and overlays (not microdata)
+
+2) **Simulated individual-level data**
+   - Generated by `scripts/simulate_swedish.py`
+   - Stored under `data/simulated/` as:
+     - `romantic.csv`
+     - `workplace.csv`
+     - `friendships.csv`
+     - `sensitivity_summary.csv`
+
+If you want to refresh SCB aggregates:
+
+```bash
+python scripts/scb_api.py
+```
+
+---
+
+## Repository structure (high level)
+
+Core layers:
+- `scripts/`
+  - `simulate_swedish.py`: simulation engine + sensitivity analysis
+  - `scb_api.py`: SCB pxweb client + caching to `data/raw/`
+  - `loader.py`: validated dataset loader used by the dashboard
+  - `features.py`: feature engineering helpers
+- `models/`
+  - `survival_models.py`: survival estimators and model wrappers
+  - `competing_risks.py`: competing risks utilities and CIF estimation
+- `dashboard/`
+  - `app.py`: Streamlit entrypoint and page router
+  - `components/theme.py`: theme toggle + Plotly/Streamlit styling
+  - `pages/*.py`: one module per dashboard view
+- `config/`
+  - `schema.yaml`: required column schema and validation rules
+  - `true_parameters.json`: ground-truth parameters for validation (anti-circular calibration)
+  - `constants.py`, `theme_tokens.py`
+- `tests/`
+  - unit tests for loader, simulation invariants, modeling, and theme logic
+
+For a more detailed map, see `PROJECT_MAP.md`.
+
+---
+
+## Verification (tests)
+
+Run the test suite:
+
+```bash
+pytest -q
+```
+
+---
+
+## Methodological notes and limitations
+
+This is a portfolio/educational tool, not a claim about ground-truth Swedish relationship dynamics at the individual level.
+
+Important limitations:
+- Much of the analysis uses **simulated microdata** (even if calibrated to SCB aggregates).
+- Simulation can make models look “too clean” (parameter recovery and C-index can be optimistic).
+- Friendship domain is currently fully simulated (no SCB calibration source).
+- Covariates are baseline-only (no time-varying covariates).
+
+For details, including assumptions and bias discussion, see `METHODOLOGY.md`.
+
+---
+
+## Tech stack
+
+- Python 3.10+
+- Streamlit (dashboard)
+- Plotly (interactive charts)
+- lifelines (KM + Cox PH)
+- pandas / numpy / scipy
+- pytest (verification)
+
+---
+
+## License
+
+MIT (see `pyproject.toml`).
