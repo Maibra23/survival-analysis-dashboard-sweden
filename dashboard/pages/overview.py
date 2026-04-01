@@ -14,7 +14,7 @@ from models.survival_models import _prepare_domain_df, fit_kaplan_meier
 DOMAIN_CONFIG = {
     "romantisk": {"label": "Romantisk", "token": "romantic"},
     "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vanskap", "token": "friendship"},
+    "vanskap": {"label": "Vänskap", "token": "friendship"},
 }
 
 
@@ -23,7 +23,7 @@ def _load_all():
     return load_all_domains()
 
 
-@st.cache_resource(show_spinner="Anpassar overlevnadskurvor...")
+@st.cache_resource(show_spinner="Anpassar överlevnadskurvor...")
 def _fit_km_all_domains():
     df_all = _load_all()
     results = {}
@@ -55,12 +55,12 @@ def _fmt_median_months(x: float) -> str:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Oversikt")
+    st.title("Översikt")
 
     try:
         stats = _fit_km_all_domains()
     except Exception as e:
-        st.error(f"Kunde inte ladda oversikt: {e}")
+        st.error(f"Kunde inte ladda översikt: {e}")
         st.stop()
 
     # Metric cards
@@ -75,7 +75,7 @@ def render() -> None:
         with cols[i]:
             st.markdown(f"### {label}")
             st.metric("N", f"{n:,}")
-            st.metric("Median (man)", _fmt_median_months(median))
+            st.metric("Median (mån)", _fmt_median_months(median))
             st.metric(
                 "Eventfrekvens",
                 "—" if (event_rate is None or np.isnan(event_rate)) else f"{event_rate*100:.1f}%",
@@ -96,7 +96,7 @@ def render() -> None:
                 mode="lines",
                 name=DOMAIN_CONFIG[domain]["label"],
                 line=dict(color=color, width=2.5),
-                hovertemplate="%{x:.0f} man<br>%{y:.3f}<extra></extra>",
+                hovertemplate="%{x:.0f} mån<br>%{y:.3f}<extra></extra>",
             )
         )
 
@@ -104,8 +104,8 @@ def render() -> None:
         **get_plotly_template(theme),
         height=300,
         margin=dict(l=20, r=20, t=10, b=20),
-        xaxis_title="Manader",
-        yaxis_title="Overlevnad",
+        xaxis_title="Månader",
+        yaxis_title="Överlevnad",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
     )
     fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
@@ -123,34 +123,35 @@ def render() -> None:
         },
     )
     st.caption(
-        "Overlevnadskurvor for tre svenska relationsdomaner. Klicka pa 'Overlevnadskurvor' i menyn for detaljerad analys."
+        "Överlevnadskurvor för tre svenska relationsdomäner. Klicka på 'Överlevnadskurvor' i menyn för detaljerad analys."
     )
 
     with st.expander("Vad visar detta?"):
         st.markdown("""
-**Overlevnadskurvor for tre svenska relationsdomaner**
+**Hur länge håller relationerna?**
 
-Dessa kurvor visar andelen relationer som fortfarande pagar vid varje tidpunkt:
+Kurvorna visar hur stor andel av relationerna som fortfarande pågår vid varje tidpunkt:
 
-- **Y-axeln (Overlevnad):** Andelen relationer som inte avslutats. 1.0 = 100% pagar fortfarande.
-- **X-axeln (Manader):** Tid sedan relationens start.
-- **Kurvornas lutning:** Brant nedgang = manga avslutningar under den perioden.
+- **Höjden (Y-axeln):** Andelen relationer som inte har avslutats. 1.0 betyder att alla fortfarande pågår.
+- **Tiden (X-axeln):** Antal månader sedan relationen startade.
+- **Brant nedgång:** Många relationer avslutas under den perioden.
+- **Plan kurva:** Relationerna som finns kvar blir mer stabila över tid.
 
-**Tolkning:**
-- En kurva som planar ut visar att relationer som overlever langre blir mer stabila.
-- Skillnader mellan domaner speglar olika dynamik: romantiska relationer har langre median,
-  arbetsplatsrelationer har hogre tidig omsattning (provanstallningar).
+**Vad betyder "median"?**
+Medianen är tidpunkten då hälften av relationerna har avslutats. Om medianen är 60 månader betyder det att efter 5 år har hälften av relationerna tagit slut.
 
-**Metod:** Kaplan-Meier-skattning med simulerade data kalibrerade mot SCB.
+**Skillnader mellan områden:**
+- **Romantiska relationer** tenderar att vara längre (högre median).
+- **Arbetsplatsrelationer** har ofta högre omsättning i början (provanställningar).
+- **Vänskapsrelationer** varierar beroende på hur de definieras.
 
-**Exempel:** Om kurvan visar 0.8 vid 60 manader innebar det att 80% av relationerna
-fortfarande pagar efter 5 ar.
+**Exempel:** Om kurvan visar 0.8 vid 60 månader betyder det att 80% av relationerna fortfarande pågår efter 5 år.
         """)
 
     # Data scale summary (Visual 16)
     total_n = len(_load_all())
     st.markdown(
-        f"Baserat pa **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik."
+        f"Baserat på **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik."
     )
 
     # CTA

@@ -27,7 +27,7 @@ from scripts.loader import load_all_domains
 DOMAIN_CONFIG = {
     "romantisk": {"label": "Romantisk", "token": "romantic"},
     "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vanskap", "token": "friendship"},
+    "vanskap": {"label": "Vänskap", "token": "friendship"},
 }
 
 # Piecewise exponential breakpoints and hazard rates from simulation (romantic)
@@ -69,21 +69,21 @@ def render() -> None:
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kor forst: python scripts/simulate_swedish.py")
+        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
         st.stop()
 
     # Visual 4: Interpretation caption
     st.caption(
-        "Riskfunktionen visar den omedelbara risken for upplosning vid varje "
-        "tidpunkt. En hog topp innebar att manga relationer avslutas just da. "
-        "En sjunkande kurva innebar att relationen blir stabilare over tid."
+        "Riskfunktionen visar den omedelbara risken för upplösning vid varje "
+        "tidpunkt. En hög topp innebär att många relationer avslutas just då. "
+        "En sjunkande kurva innebär att relationen blir stabilare över tid."
     )
 
     # Domain selector
     domain_options = list(DOMAIN_CONFIG.keys())
     domain_labels = [DOMAIN_CONFIG[d]["label"] for d in domain_options]
     selected_labels = st.multiselect(
-        "Valj domaner",
+        "Välj domäner",
         domain_labels,
         default=domain_labels,
         key="hz_domains",
@@ -93,11 +93,11 @@ def render() -> None:
     ]
 
     if not selected_domains:
-        st.info("Valj minst en doman.")
+        st.info("Välj minst en domän.")
         st.stop()
 
     # Bandwidth slider
-    bandwidth = st.slider("Bandbredd (karnutjamning)", 1.0, 20.0, 5.0, key="hz_bw")
+    bandwidth = st.slider("Bandbredd (kärnutjämning)", 1.0, 20.0, 5.0, key="hz_bw")
 
     # Fit models
     domain_data = {}
@@ -124,7 +124,7 @@ def render() -> None:
                 x=times,
                 y=hazard_vals,
                 mode="lines",
-                name=f"{cfg['label']} (slat)",
+                name=f"{cfg['label']} (slät)",
                 line={"color": color, "width": 2},
             )
         )
@@ -165,7 +165,7 @@ def render() -> None:
         fig.add_annotation(
             x=peak_time,
             y=peak_val,
-            text="Vanligaste skilsmassoperioden",
+            text="Vanligaste skilsmässoperioden",
             showarrow=True,
             arrowhead=2,
             ax=40,
@@ -188,7 +188,7 @@ def render() -> None:
                 fig.add_annotation(
                     x=peak_time,
                     y=peak_val,
-                    text="Provanstallningsperiod",
+                    text="Provanställningsperiod",
                     showarrow=True,
                     arrowhead=2,
                     ax=-40,
@@ -203,7 +203,7 @@ def render() -> None:
             y=0.98,
             xref="paper",
             yref="paper",
-            text="Stegfunktion = simuleringsmodell, slat kurva = skattad",
+            text="Stegfunktion = simuleringsmodell, slät kurva = skattad",
             showarrow=False,
             font={"size": 9, "color": get_color("text_tertiary", theme)},
             xanchor="left",
@@ -212,7 +212,7 @@ def render() -> None:
 
     fig.update_layout(
         **template,
-        xaxis_title="Tid (manader)",
+        xaxis_title="Tid (månader)",
         yaxis_title="Riskfunktion h(t)",
         height=450,
         margin={"l": 50, "r": 20, "t": 30, "b": 50},
@@ -235,28 +235,22 @@ def render() -> None:
 
     with st.expander("Hur tolkar jag riskfunktionen?"):
         st.markdown("""
-**Riskfunktionen h(t) - Hazard Rate**
+**Vad visar riskfunktionen?**
 
-Riskfunktionen visar den **omedelbara risken** for att en relation avslutas vid tidpunkt t,
-givet att den har varat fram till t.
+Riskfunktionen visar hur stor risken är att en relation avslutas vid varje tidpunkt,
+givet att den har hållit fram till dess.
 
-**Tolkning av kurvans form:**
-- **Hog topp:** Manga relationer avslutas just da (t.ex. provanstallningsperiod vid 0-12 manader)
-- **Sjunkande kurva:** Relationer som overlever blir mer stabila over tid
-- **Flat kurva:** Konstant risk oberoende av varaktighet
-- **Stigande kurva:** Okad risk over tid (ovanligt for relationer)
-
-**Teknisk detalj:**
-- Kurvorna ar utjamnade med Nelson-Aalen-skattaren och karnutjamning (kernel smoothing)
-- Stegfunktionen (for romantisk) visar den underliggande simuleringsmodellens
-  styckvisa exponentialfordelning
+**Så tolkar du kurvans form:**
+- **Hög topp:** Många relationer avslutas just då (t.ex. provanställningsperiod vid 0-12 månader)
+- **Sjunkande kurva:** Relationer som överlever blir mer stabila över tid
+- **Platt kurva:** Konstant risk oavsett hur länge relationen varat
+- **Stigande kurva:** Ökad risk över tid (ovanligt för relationer)
 
 **Exempel:**
-Om h(t) = 0.008 vid 24 manader innebar det att ca 0.8% av de relationer som fortfarande
-pagar vid 2 ar avslutas under den kommande korta tidsperioden.
+Om kurvan visar 0.008 vid 24 månader betyder det att ungefär 0.8% av de relationer som
+fortfarande pågår vid 2 år avslutas under den närmaste tiden.
 
-**Skillnad mot overlevnadskurvan:**
-- Overlevnadskurvan S(t) visar *andelen* som overlever till tid t
-- Riskfunktionen h(t) visar *hastigheten* pa avslutningar vid tid t
-- Matematiskt: h(t) = -d/dt[log S(t)]
+**Skillnad mot överlevnadskurvan:**
+- Överlevnadskurvan visar *andelen* relationer som fortfarande pågår
+- Riskfunktionen visar *hastigheten* på avslutningar vid varje tidpunkt
         """)

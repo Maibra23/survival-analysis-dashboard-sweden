@@ -16,18 +16,18 @@ from models.survival_models import fit_kaplan_meier_by_group, run_log_rank_test
 SUBGROUP_VARS = {
     "romantisk": {
         "Regiontyp": "region_type",
-        "Samkonat par": "same_sex_couple",
+        "Samkönat par": "same_sex_couple",
         "Giftesordning": "marriage_order",
-        "Utrikes fodd": "foreign_born_either",
+        "Utrikes född": "foreign_born_either",
     },
     "arbetsplats": {
         "Sektor": "sector",
-        "Foretagsstorlek": "company_size",
-        "Anstallningsform": "contract_type",
+        "Företagsstorlek": "company_size",
+        "Anställningsform": "contract_type",
     },
     "vanskap": {
-        "Geografisk narhet": "geographic_proximity",
-        "Hur ni blev vanner": "friendship_origin",
+        "Geografisk närhet": "geographic_proximity",
+        "Hur ni blev vänner": "friendship_origin",
     },
 }
 
@@ -43,7 +43,7 @@ def _filter_domain_raw(df_all: pd.DataFrame, domain: str) -> pd.DataFrame:
     elif domain == "vanskap":
         mask = df_all["relationship_type"] == "vanskap"
     else:
-        raise ValueError(f"Okand doman: {domain}")
+        raise ValueError(f"Okänd domän: {domain}")
     return df_all.loc[mask].copy()
 
 
@@ -52,15 +52,15 @@ def _load_all() -> pd.DataFrame:
     return load_all_domains()
 
 
-@st.cache_data(show_spinner="Forbereder undergrupper...")
+@st.cache_data(show_spinner="Förbereder undergrupper...")
 def _prepare_subgroup_df(domain: str, group_col: str) -> pd.DataFrame:
     df_all = _load_all()
     df_raw = _filter_domain_raw(df_all, domain).reset_index(drop=True)
 
     if len(df_raw) == 0:
-        raise ValueError(f"Inga rader hittades for doman '{domain}'")
+        raise ValueError(f"Inga rader hittades för domän '{domain}'")
     if group_col not in df_raw.columns:
-        raise ValueError(f"Kolumnen '{group_col}' saknas i datan for vald doman.")
+        raise ValueError(f"Kolumnen '{group_col}' saknas i datan för vald domän.")
 
     # Canonical survival/covariate frame (stable across dashboard)
     _, _, cox_df = _prepare_domain_df(df_all, domain)
@@ -68,7 +68,7 @@ def _prepare_subgroup_df(domain: str, group_col: str) -> pd.DataFrame:
 
     if len(cox_df) != len(df_raw):
         raise ValueError(
-            "Datafel: antal rader matchar inte mellan forberedd modell-data och radatan. "
+            "Datafel: antal rader matchar inte mellan förberedd modell-data och rådatan. "
             f"(cox_df={len(cox_df)}, raw={len(df_raw)})"
         )
 
@@ -127,27 +127,27 @@ def _median_and_ci_months(kmf) -> tuple[float, float, float]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Undergruppsjamforelse")
+    st.title("Undergruppsj​ämförelse")
 
-    domain = st.selectbox("Valj doman", DOMAIN_OPTIONS)
-    group_label = st.selectbox("Jamfor efter", list(SUBGROUP_VARS[domain].keys()))
+    domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
+    group_label = st.selectbox("Jämför efter", list(SUBGROUP_VARS[domain].keys()))
     group_col = SUBGROUP_VARS[domain][group_label]
 
     try:
         df = _prepare_subgroup_df(domain, group_col)
     except Exception as e:
-        st.error(f"Kunde inte forbereda undergrupper: {e}")
+        st.error(f"Kunde inte förbereda undergrupper: {e}")
         st.stop()
 
     # Basic edge-case guard: need at least 2 groups
     groups = df[group_col].unique().tolist()
     if len(groups) < 2:
-        st.info("Det finns bara en grupp i vald uppdelning, sa ingen jamforelse kan goras.")
+        st.info("Det finns bara en grupp i vald uppdelning, så ingen jämförelse kan göras.")
         st.stop()
 
     # Fit KM per group
     try:
-        with st.spinner("Anpassar overlevnadsmodell..."):
+        with st.spinner("Anpassar överlevnadsmodell..."):
             km_by_group = fit_kaplan_meier_by_group(
                 df=df,
                 duration_col="duration_months",
@@ -197,14 +197,14 @@ def render() -> None:
                 mode="lines",
                 name=str(g),
                 line={"color": color, "width": 2},
-                hovertemplate="Grupp: %{fullData.name}<br>Tid: %{x:.0f} man<br>S(t): %{y:.3f}<extra></extra>",
+                hovertemplate="Grupp: %{fullData.name}<br>Tid: %{x:.0f} mån<br>S(t): %{y:.3f}<extra></extra>",
             )
         )
 
     fig.update_layout(
         **template,
-        xaxis_title="Tid (manader)",
-        yaxis_title="Overlevnadssannolikhet",
+        xaxis_title="Tid (månader)",
+        yaxis_title="Överlevnadssannolikhet",
         yaxis_range=[0, 1.05],
         height=450,
         margin={"l": 50, "r": 20, "t": 30, "b": 50},
@@ -242,7 +242,7 @@ def render() -> None:
             {
                 "Grupp": str(g),
                 "N": f"{n:,}",
-                "Median (man)": f"{median:.0f}" if np.isfinite(median) else "—",
+                "Median (mån)": f"{median:.0f}" if np.isfinite(median) else "—",
                 "95% KI": ki,
             }
         )
@@ -251,7 +251,7 @@ def render() -> None:
 
     # Log-rank test and interpretation
     try:
-        with st.spinner("Anpassar overlevnadsmodell..."):
+        with st.spinner("Beräknar log-rank test..."):
             lr = run_log_rank_test(
                 df=df,
                 duration_col="duration_months",
@@ -260,10 +260,10 @@ def render() -> None:
             )
             p_value = float(lr["p_value"])
     except Exception as e:
-        st.warning(f"Kunde inte berakna log-rank test: {e}")
+        st.warning(f"Kunde inte beräkna log-rank test: {e}")
         st.stop()
 
-    st.markdown(f"Log-rank p-varde: {p_value:.4f}")
+    st.markdown(f"Log-rank p-värde: {p_value:.4f}")
 
     # Median difference: align with the two groups that run_log_rank_test uses (first two unique values)
     raw_unique = df[group_col].unique().tolist()
@@ -272,40 +272,33 @@ def render() -> None:
     m1 = km_by_group.get(g1).median_survival_time_ if g1 in km_by_group else float("nan")
     m2 = km_by_group.get(g2).median_survival_time_ if g2 in km_by_group else float("nan")
     if np.isfinite(m1) and np.isfinite(m2):
-        st.markdown(f"Skillnad i median overlevnad: {abs(m2 - m1):.0f} manader")
+        st.markdown(f"Skillnad i median överlevnad: {abs(m2 - m1):.0f} månader")
     else:
-        st.markdown("Skillnad i median overlevnad: —")
+        st.markdown("Skillnad i median överlevnad: —")
 
     if p_value < 0.05:
         st.success("Statistiskt signifikant skillnad")
     else:
-        st.info("Ingen signifikant skillnad pavisad")
+        st.info("Ingen signifikant skillnad påvisad")
 
-    with st.expander("Vad ar log-rank-testet?"):
+    with st.expander("Vad är log-rank-testet?"):
         st.markdown("""
-**Log-rank-testet**
+**Vad mäter vi?**
 
-Log-rank-testet jamfor overlevnadskurvor mellan tva eller flera grupper for att avgora
-om skillnaderna ar statistiskt signifikanta.
+Log-rank-testet jämför överlevnadskurvor mellan grupper för att avgöra
+om skillnaderna är statistiskt säkerställda eller bara beror på slumpen.
 
-**Hur det fungerar:**
-1. Vid varje handelse (relationens slut) jamfors antalet handelser i varje grupp
-   med det forvantade antalet under nollhypotesen (inga gruppskillnader)
-2. Avvikelserna summeras over alla handelser
-3. Ett chi-kvadrat-test ger p-vardet
+**Så tolkar du p-värdet:**
+- **p < 0.05:** Skillnaden är statistiskt signifikant — det är osannolikt att
+  den beror på slumpen
+- **p >= 0.05:** Vi kan inte säkerställa att det finns en verklig skillnad
 
-**Tolkning av p-vardet:**
-- **p < 0.05:** Statistiskt signifikant skillnad mellan grupperna
-  (vi forkastar nollhypotesen att kurvorna ar lika)
-- **p >= 0.05:** Ingen signifikant skillnad pavisad
-  (vi kan inte forkasta nollhypotesen)
-
-**Begransningar:**
-- Testet ar kansligt for tidiga handelser
-- Grupper med olika riskprofiler over tid kan ge vilseledande resultat
-- Stora stickprov kan ge signifikanta skillnader som inte ar praktiskt meningsfulla
+**Bra att veta:**
+- Ett lågt p-värde betyder inte automatiskt att skillnaden är stor eller viktig
+- Stora datamängder kan ge signifikanta skillnader som i praktiken är små
+- Titta alltid på kurvorna också, inte bara på p-värdet
 
 **Exempel:**
-Om p = 0.01 for jamforelse mellan storstad och landsbygd innebar det att
-skillnaden i overlevnadskurvor ar osannolik att bero pa slumpen (endast 1% chans).
+Om p = 0.01 för jämförelse mellan storstad och landsbygd betyder det att
+skillnaden i överlevnadskurvor är osannolik att bero på slumpen (endast 1% chans).
         """)

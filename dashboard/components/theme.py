@@ -45,7 +45,7 @@ def render_theme_toggle() -> str:
 
     _, toggle_col = st.columns([8, 1])
     with toggle_col:
-        label = "Morkt" if is_dark else "Ljust"
+        label = "Mörkt" if is_dark else "Ljust"
         toggled = st.toggle(label, value=is_dark, key="theme_toggle")
         if toggled != is_dark:
             st.session_state.theme = "dark" if toggled else "light"

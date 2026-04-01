@@ -18,23 +18,23 @@ DOMAIN_OPTIONS = ["romantisk", "arbetsplats", "vanskap"]
 
 
 COVARIATE_LABELS = {
-    "age_at_marriage": "Alder vid giftermalet",
+    "age_at_marriage": "Ålder vid giftermålet",
     "education_mismatch": "Liknande utbildning",
     "has_children": "Har barn",
-    "same_sex_couple": "Samkonat par",
-    "foreign_born_either": "Utlandsfod (nagon)",
-    "region_storstadsomrade": "Storstadsomrade",
-    "marriage_order_2plus": "Gift 2+ ganger",
+    "same_sex_couple": "Samkönat par",
+    "foreign_born_either": "Utlandsfödd (någon)",
+    "region_storstadsomrade": "Storstadsområde",
+    "marriage_order_2plus": "Gift 2+ gånger",
     "sector_privat": "Privat sektor",
-    "age_at_start": "Alder vid start",
-    "education_hogskola": "Hogskoleutbildad",
-    "company_storforetag": "Storforetag",
-    "foreign_born": "Utlandsfod",
-    "contract_visstid": "Visstidsanstallning",
-    "geographic_annat_lan": "Annat lan",
+    "age_at_start": "Ålder vid start",
+    "education_hogskola": "Högskoleutbildad",
+    "company_storforetag": "Storföretag",
+    "foreign_born": "Utlandsfödd",
+    "contract_visstid": "Visstidsanställning",
+    "geographic_annat_lan": "Annat län",
     "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Foreningsliv",
-    "age_at_formation": "Alder vid start",
+    "origin_foreningsliv": "Föreningsliv",
+    "age_at_formation": "Ålder vid start",
 }
 
 
@@ -46,7 +46,7 @@ def _filter_domain_raw(df_all: pd.DataFrame, domain: str) -> pd.DataFrame:
     elif domain == "vanskap":
         mask = df_all["relationship_type"] == "vanskap"
     else:
-        raise ValueError(f"Okand doman: {domain}")
+        raise ValueError(f"Okänd domän: {domain}")
     return df_all.loc[mask].copy()
 
 
@@ -55,13 +55,13 @@ def _load_all() -> pd.DataFrame:
     return load_all_domains()
 
 
-@st.cache_data(show_spinner="Forbereder data for konkurrerande risker...")
+@st.cache_data(show_spinner="Förbereder data för konkurrerande risker...")
 def _prepare_competing_risks_df(domain: str) -> pd.DataFrame:
     df_all = _load_all()
     df_raw = _filter_domain_raw(df_all, domain).reset_index(drop=True)
 
     if len(df_raw) == 0:
-        raise ValueError(f"Inga rader hittades for doman '{domain}'")
+        raise ValueError(f"Inga rader hittades för domän '{domain}'")
     if "event_type" not in df_raw.columns:
         raise ValueError("Kolumnen 'event_type' saknas i datan")
 
@@ -126,24 +126,24 @@ def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Konkurrerande risker")
 
-    domain = st.selectbox("Valj doman", DOMAIN_OPTIONS)
+    domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
 
     try:
         df = _prepare_competing_risks_df(domain)
     except Exception as e:
-        st.error(f"Kunde inte forbereda data: {e}")
+        st.error(f"Kunde inte förbereda data: {e}")
         st.stop()
 
     # --- Visual 9/Stacked CIF chart ---
     try:
-        with st.spinner("Beraknar kumulativa incidenser..."):
+        with st.spinner("Beräknar kumulativa incidenser..."):
             cifs = compute_all_cifs(df, "duration_months", "event_type")
     except Exception as e:
-        st.error(f"Kunde inte berakna kumulativa incidenser: {e}")
+        st.error(f"Kunde inte beräkna kumulativa incidenser: {e}")
         st.stop()
 
     if not cifs:
-        st.info("Inga konkurrerande orsaker hittades i datan for vald doman.")
+        st.info("Inga konkurrerande orsaker hittades i datan för vald domän.")
         st.stop()
 
     template = get_plotly_template(theme)
@@ -168,7 +168,7 @@ def render() -> None:
                 fillcolor=hex_to_rgba(color, ci_opacity),
                 hovertemplate=(
                     "Orsak: %{fullData.name}<br>"
-                    "Tid: %{x:.0f} man<br>"
+                    "Tid: %{x:.0f} mån<br>"
                     "CIF: %{y:.3f}<extra></extra>"
                 ),
             )
@@ -176,7 +176,7 @@ def render() -> None:
 
     fig.update_layout(
         **template,
-        xaxis_title="Tid (manader)",
+        xaxis_title="Tid (månader)",
         yaxis_title="Kumulativ incidens (CIF)",
         yaxis_range=[0, 1.05],
         height=450,
@@ -198,39 +198,26 @@ def render() -> None:
         },
     )
 
-    with st.expander("Vad ar konkurrerande risker?"):
+    with st.expander("Vad är konkurrerande risker?"):
         st.markdown("""
-**Kumulativ incidensfunktion (CIF)**
+**Vad betyder detta?**
 
-Konkurrerande risker uppstar nar en relation kan avslutas av flera olika orsaker,
-och forekommen av en orsak forhindrar observation av de andra.
+Konkurrerande risker uppstår när en relation kan avslutas av flera olika orsaker.
+Till exempel kan ett äktenskap ta slut genom skilsmässa, dödsfall, eller utflyttning.
 
-**Varfor inte vanlig Kaplan-Meier?**
-- KM behandlar alla andra orsaker som censurering
-- Detta overskattar risken for varje enskild orsak
-- CIF ger en korrekt bild av den verkliga risken
+**Varför är detta viktigt?**
+- Om vi ignorerar andra orsaker överskattar vi risken för varje enskild orsak
+- Denna analys tar hänsyn till att alla orsaker "tävlar" om att avsluta relationen
+- Det ger en mer realistisk bild av verkligheten
 
-**Tolkning av diagrammet:**
-- Varje faergomrade representerar en orsak
-- Y-axeln visar den kumulativa sannolikheten
-- Summan av alla CIF kan aldrig overstiga 1
-- Staplad yta visar total risk for nagot slags avslut
-
-**Orsaksspecifik Cox-modell:**
-- Analyserar riskfaktorer for en specifik orsak
-- Behandlar andra orsaker som censurering
-- HR > 1: Okad risk for denna specifika orsak
-- HR < 1: Minskad risk (skyddande faktor)
+**Så tolkar du diagrammet:**
+- Varje färgat område representerar en orsak till avslut
+- Höjden visar sannolikheten att relationen avslutats av just den orsaken
+- Alla områden tillsammans visar total risk för något slags avslut
 
 **Exempel:**
-Om CIF for "konflikt" ar 0.15 vid 5 ar, innebar det att 15% av alla relationer
-forvontas avslutas pa grund av konflikt inom 5 ar, med hansyn tagen till
-att de ocksa kan avslutas av andra orsaker.
-
-**Begronsningar:**
-- Krover tillrackligt manga observationer per orsak
-- Antar oberoende censurering
-- Sallsynta orsaker kan ha breda konfidensintervall
+Om området för "konflikt" är 0.15 vid 5 år betyder det att 15% av alla relationer
+förväntas avslutas på grund av konflikt inom 5 år.
         """)
 
     # --- Visual 7: CIF summary table ---
@@ -243,24 +230,24 @@ att de ocksa kan avslutas av andra orsaker.
         rows.append(
             {
                 "Orsak": _cause_display_name(cause),
-                "CIF vid 5 ar": f"{cif_5y:.1%}" if np.isfinite(cif_5y) else "—",
-                "CIF vid 10 ar": f"{cif_10y:.1%}" if np.isfinite(cif_10y) else "—",
+                "CIF vid 5 år": f"{cif_5y:.1%}" if np.isfinite(cif_5y) else "—",
+                "CIF vid 10 år": f"{cif_10y:.1%}" if np.isfinite(cif_10y) else "—",
             }
         )
     st.table(rows)
 
     # --- Visual 9 explanatory note (exact text requested) ---
     st.info(
-        "Till skillnad fran en vanlig overlevnadskurva tar denna analys\n"
-        "hansyn till att relationer kan avslutas av flera olika orsaker. Om vi\n"
-        "ignorerade konkurrerande orsaker skulle vi overskatta risken for varje\n"
+        "Till skillnad från en vanlig överlevnadskurva tar denna analys\n"
+        "hänsyn till att relationer kan avslutas av flera olika orsaker. Om vi\n"
+        "ignorerade konkurrerande orsaker skulle vi överskatta risken för varje\n"
         "enskild orsak."
     )
 
     # --- Visual 8: Cause-specific hazard ratios ---
     st.subheader("Riskfaktorer per orsak")
     cause_options = causes
-    selected_cause = st.selectbox("Valj orsak", cause_options)
+    selected_cause = st.selectbox("Välj orsak", cause_options)
 
     covariates = get_domain_covariates(domain)
 
@@ -274,12 +261,12 @@ att de ocksa kan avslutas av andra orsaker.
                 cause=selected_cause,
             )
     except Exception as e:
-        st.warning(f"Kunde inte anpassa Cox-modell for vald orsak: {e}")
+        st.warning(f"Kunde inte anpassa Cox-modell för vald orsak: {e}")
         st.stop()
 
     summary = cox.summary.copy()
     if "exp(coef)" not in summary.columns:
-        st.error("Cox-resultatet saknar kolumn for riskkvot (exp(coef)).")
+        st.error("Cox-resultatet saknar kolumn för riskkvot (exp(coef)).")
         st.stop()
 
     hr_series = summary["exp(coef)"].astype(float)
@@ -328,7 +315,7 @@ att de ocksa kan avslutas av andra orsaker.
 
     fig_hr.update_layout(
         **template,
-        xaxis_title="Log(RK) (vanster = skyddande, hoger = okad risk)",
+        xaxis_title="Log(RK) (vänster = skyddande, höger = ökad risk)",
         yaxis_title="",
         height=max(360, 28 * len(hr_df)),
         margin={"l": 140, "r": 30, "t": 30, "b": 50},
@@ -349,6 +336,6 @@ att de ocksa kan avslutas av andra orsaker.
         },
     )
     st.caption(
-        "Denna analys visar vilka faktorer som okar eller minskar risken\n"
-        "for just denna specifika orsak, jamfort med alla andra orsaker."
+        "Denna analys visar vilka faktorer som ökar eller minskar risken\n"
+        "för just denna specifika orsak, jämfört med alla andra orsaker."
     )

@@ -47,7 +47,7 @@ def render() -> None:
     template = get_plotly_template(theme)
 
     # --- Visual 13: Education distribution comparison ---
-    st.subheader("Utbildningsfordelning")
+    st.subheader("Utbildningsfördelning")
     try:
         edu = _load_education()
     except Exception as e:
@@ -67,8 +67,8 @@ def render() -> None:
             2: "Grundskola",
             3: "Gymnasium",
             4: "Gymnasium",
-            5: "Hogskola kort",
-            6: "Hogskola lang",
+            5: "Högskola kort",
+            6: "Högskola lång",
         }
         edu = edu.copy()
         edu["utbildningsnivå"] = pd.to_numeric(edu["utbildningsnivå"], errors="coerce")
@@ -83,8 +83,8 @@ def render() -> None:
         sim_label_map = {
             "grundskola": "Grundskola",
             "gymnasium": "Gymnasium",
-            "hogskola_kort": "Hogskola kort",
-            "hogskola_lang": "Hogskola lang",
+            "hogskola_kort": "Högskola kort",
+            "hogskola_lang": "Högskola lång",
         }
         if "education_level" not in sim.columns:
             st.warning("Simulerad data saknar kolumnen education_level.")
@@ -96,7 +96,7 @@ def render() -> None:
                 if lbl:
                     sim_prop[lbl] = sim_prop.get(lbl, 0.0) + float(v)
 
-            categories = ["Grundskola", "Gymnasium", "Hogskola kort", "Hogskola lang"]
+            categories = ["Grundskola", "Gymnasium", "Högskola kort", "Högskola lång"]
             scb_vals = [float(scb_prop.get(c, 0.0)) for c in categories]
             sim_vals = [float(sim_prop.get(c, 0.0)) for c in categories]
 
@@ -121,7 +121,7 @@ def render() -> None:
                 **template,
                 barmode="group",
                 yaxis_title="Andel",
-                xaxis_title="Utbildningsniva",
+                xaxis_title="Utbildningsnivå",
                 height=420,
                 margin=dict(l=50, r=20, t=30, b=50),
                 legend=dict(x=0.02, y=0.98),
@@ -141,11 +141,11 @@ def render() -> None:
                 },
             )
             st.caption(
-                "Kalla: SCB Utbildningsregistret (UF0506). Simuleringens utbildningsfordelning kalibrerad mot verkliga svenska proportioner."
+                "Källa: SCB Utbildningsregistret (UF0506). Simuleringens utbildningsfördelning kalibrerad mot verkliga svenska proportioner."
             )
 
     # --- Visual 14: Divorce-by-age heatmap ---
-    st.subheader("Skilsmassor per aldersgrupp och ar")
+    st.subheader("Skilsmässor per åldersgrupp och år")
     try:
         div = _load_divorce_age()
     except Exception as e:
@@ -173,14 +173,14 @@ def render() -> None:
                     [0.0, get_color("bg_secondary", theme)],
                     [1.0, get_color("accent", theme)],
                 ],
-                hovertemplate="Aldersgrupp: %{y}<br>Ar: %{x}<br>Antal: %{z}<extra></extra>",
+                hovertemplate="Åldersgrupp: %{y}<br>År: %{x}<br>Antal: %{z}<extra></extra>",
             )
         )
         fig_hm.update_layout(
             **template,
-            title="Skilsmassor per aldersgrupp och ar",
-            xaxis_title="Ar",
-            yaxis_title="Aldersgrupp",
+            title="Skilsmässor per åldersgrupp och år",
+            xaxis_title="År",
+            yaxis_title="Åldersgrupp",
             height=480,
             margin=dict(l=70, r=20, t=50, b=50),
         )
@@ -198,11 +198,11 @@ def render() -> None:
             },
         )
         st.caption(
-            "Morkare farg innebar fler skilsmassor. Aldersgruppen 35-49 ar har konsekvent hogst skilsmassotal."
+            "Mörkare färg innebär fler skilsmässor. Åldersgruppen 35-49 år har konsekvent högst skilsmässotal."
         )
 
     # --- Additional SCB charts: monthly marriage/divorce ---
-    st.subheader("Giftermal och skilsmassor per manad")
+    st.subheader("Giftermål och skilsmässor per månad")
     try:
         monthly = _load_monthly()
     except Exception as e:
@@ -225,7 +225,7 @@ def render() -> None:
                 x=m["period"],
                 y=m["giftermål"],
                 mode="lines",
-                name="Giftermal",
+                name="Giftermål",
                 line=dict(color=get_color("accent", theme), width=2),
             )
         )
@@ -234,14 +234,14 @@ def render() -> None:
                 x=m["period"],
                 y=m["skilsmässor"],
                 mode="lines",
-                name="Skilsmassor",
+                name="Skilsmässor",
                 line=dict(color=get_color("friendship", theme), width=2),
             )
         )
         fig_m.update_layout(
             **template,
-            title="Giftermal och skilsmassor per manad (2019–)",
-            xaxis_title="Manad",
+            title="Giftermål och skilsmässor per månad (2019–)",
+            xaxis_title="Månad",
             yaxis_title="Antal",
             height=420,
             margin=dict(l=50, r=20, t=50, b=60),
@@ -262,7 +262,7 @@ def render() -> None:
         )
 
     # --- Additional SCB charts: marriage duration ---
-    st.subheader("Aktenskapets medelvaraktighet")
+    st.subheader("Äktenskapets medelvaraktighet")
     try:
         dur = _load_duration()
     except Exception as e:
@@ -274,7 +274,7 @@ def render() -> None:
         d["år"] = pd.to_numeric(d["år"], errors="coerce")
         col = "Äktenskapets medelvaraktighet i antal år"
         if col not in d.columns:
-            st.warning("scb_marriage_duration.csv har ovantad kolumnstruktur.")
+            st.warning("scb_marriage_duration.csv har oväntad kolumnstruktur.")
         else:
             d[col] = pd.to_numeric(d[col], errors="coerce")
             d = d.dropna(subset=["år", col]).sort_values("år")
@@ -285,14 +285,14 @@ def render() -> None:
                     x=d["år"].astype(int).astype(str),
                     y=d[col],
                     marker_color=get_color("accent", theme),
-                    hovertemplate="Ar: %{x}<br>Medelvaraktighet: %{y:.1f} ar<extra></extra>",
+                    hovertemplate="År: %{x}<br>Medelvaraktighet: %{y:.1f} år<extra></extra>",
                 )
             )
             fig_d.update_layout(
                 **template,
-                title="Aktenskapets medelvaraktighet per ar",
-                xaxis_title="Ar",
-                yaxis_title="Ar",
+                title="Äktenskapets medelvaraktighet per år",
+                xaxis_title="År",
+                yaxis_title="År",
                 height=420,
                 margin=dict(l=50, r=20, t=50, b=50),
             )
@@ -310,38 +310,35 @@ def render() -> None:
                 },
             )
 
-    with st.expander("Hur tolkar jag SCB-jamforelsen?"):
+    with st.expander("Hur tolkar jag SCB-jämförelsen?"):
         st.markdown("""
-**Jamforelse med SCB:s officiella statistik**
+**Jämförelse med SCB:s officiella statistik**
 
-Denna sida visar hur val var simulerade data stammer overens med verkliga
-aggregat fran Statistiska centralbyran (SCB).
+Denna sida visar hur väl vår simulerade data stämmer överens med verkliga
+siffror från Statistiska centralbyrån (SCB).
 
-**Utbildningsfordelning:**
-- Visar representativiteten i simuleringen
-- Staplar nara varandra = god kalibrering
-- Skillnader kan indikera overrepresentation av vissa grupper
+**Utbildningsfördelning:**
+- Visar hur väl simuleringen representerar svenska förhållanden
+- Staplar nära varandra = god kalibrering
+- Skillnader kan indikera över- eller underrepresentation av vissa grupper
 
-**Skilsmassor per aldersgrupp (heatmap):**
-- Morkare farg = fler skilsmassor i cellen
-- Visar vilka aldersgrupper som har hogst skilsmassotal
-- Trender over tid syns horisontellt
+**Skilsmässor per åldersgrupp (heatmap):**
+- Mörkare färg = fler skilsmässor i cellen
+- Visar vilka åldersgrupper som har högst skilsmässotal
+- Trender över tid syns horisontellt
 
-**Giftermal och skilsmassor per manad:**
-- Visar sasongsvariationer (t.ex. fler giftermal pa sommaren)
-- Pandemic-effekter kan vara synliga 2020-2021
+**Giftermål och skilsmässor per månad:**
+- Visar säsongsvariationer (t.ex. fler giftermål på sommaren)
+- Pandemieffekter kan vara synliga 2020-2021
 
-**Aktenskapets medelvaraktighet:**
-- Trend over tid for hur langa aktenskap ar vid skilsmassa
-- Okning innebar att par vantar langre innan skilsmassa
+**Äktenskapets medelvaraktighet:**
+- Trend över tid för hur långa äktenskap är vid skilsmässa
+- Ökning innebär att par väntar längre innan skilsmässa
 
-**Datakalla:**
-SCB Statistikdatabasen via pxweb API. Data inkluderar:
-- Utbildningsregistret (UF0506)
-- Befolkningsstatistik (BE0101)
-- Familjestatistik
+**Datakälla:**
+SCB Statistikdatabasen via pxweb API.
 
 **Exempel:**
-Om simulerade data visar 25% hogskoleutbildade men SCB visar 30%,
-innebar det att simuleringen underskattar denna grupp nagot.
+Om simulerade data visar 25% högskoleutbildade men SCB visar 30%,
+innebär det att simuleringen underskattar denna grupp något.
         """)

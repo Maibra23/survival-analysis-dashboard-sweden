@@ -23,31 +23,31 @@ from models.survival_models import (
 DOMAIN_CONFIG = {
     "romantisk": {"label": "Romantisk", "token": "romantic"},
     "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vanskap", "token": "friendship"},
+    "vanskap": {"label": "Vänskap", "token": "friendship"},
 }
 
 
 COVARIATE_LABELS = {
     # romantisk
-    "age_at_marriage": "Alder vid giftermal",
+    "age_at_marriage": "Ålder vid giftermål",
     "education_mismatch": "Utbildningsskillnad",
     "has_children": "Har barn",
-    "same_sex_couple": "Samkonat par",
-    "foreign_born_either": "Utrikes fodd (nagon)",
-    "region_storstadsomrade": "Storstadsomrade",
-    "marriage_order_2plus": "Andra+ giftermalet",
+    "same_sex_couple": "Samkönat par",
+    "foreign_born_either": "Utrikes född (någon)",
+    "region_storstadsomrade": "Storstadsområde",
+    "marriage_order_2plus": "Andra+ giftermålet",
     # arbetsplats
     "sector_privat": "Privat sektor",
-    "age_at_start": "Alder vid anstallning",
-    "education_hogskola": "Hogskoleutbildning",
-    "company_storforetag": "Storforetag",
-    "foreign_born": "Utrikes fodd",
-    "contract_visstid": "Visstidsanstallning",
+    "age_at_start": "Ålder vid anställning",
+    "education_hogskola": "Högskoleutbildning",
+    "company_storforetag": "Storföretag",
+    "foreign_born": "Utrikes född",
+    "contract_visstid": "Visstidsanställning",
     # vanskap
-    "geographic_annat_lan": "Annat lan",
+    "geographic_annat_lan": "Annat län",
     "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Via foreningsliv",
-    "age_at_formation": "Alder vid vanskapens borjan",
+    "origin_foreningsliv": "Via föreningsliv",
+    "age_at_formation": "Ålder vid vänskapens början",
 }
 
 
@@ -93,13 +93,13 @@ def render() -> None:
     theme = st.session_state.get("theme", "light")
     st.title("Avancerad Analys")
 
-    domain = st.selectbox("Valj doman", ["romantisk", "arbetsplats", "vanskap"])
+    domain = st.selectbox("Välj domän", ["romantisk", "arbetsplats", "vanskap"])
 
     try:
         _ = _load_all()
         cox_model, cox_df, covariates = _fit_cox(domain)
     except Exception as e:
-        st.error(f"Kunde inte anpassa modellen for vald doman: {e}")
+        st.error(f"Kunde inte anpassa modellen för vald domän: {e}")
         st.stop()
 
     # -----------------------------
@@ -109,11 +109,11 @@ def render() -> None:
     try:
         hr_df = compute_hazard_ratios(cox_model)
     except Exception as e:
-        st.error(f"Kunde inte berakna riskkvoter: {e}")
+        st.error(f"Kunde inte beräkna riskkvoter: {e}")
         st.stop()
 
     if hr_df is None or len(hr_df) == 0:
-        st.warning("Inga riskkvoter kunde beraknas.")
+        st.warning("Inga riskkvoter kunde beräknas.")
     else:
         labels = [COVARIATE_LABELS.get(c, c) for c in hr_df["covariate"].astype(str).tolist()]
         hr = pd.to_numeric(hr_df["hazard_ratio"], errors="coerce").values
@@ -176,9 +176,9 @@ def render() -> None:
 
     with st.expander("Vad visar detta?"):
         st.write(
-            "Varje punkt visar en skattad riskkvot (HR) for en kovariat. "
-            "Om HR > 1 okar risken (kortare overlevnad), och om HR < 1 minskar risken. "
-            "Linjen visar 95% konfidensintervall. Den lodrata referensen vid HR = 1 motsvarar ingen effekt."
+            "Varje punkt visar en skattad riskkvot (RK) för en faktor. "
+            "Om RK > 1 ökar risken för avslut (kortare relation), och om RK < 1 minskar risken. "
+            "Linjen visar osäkerhetsmarginalen. Referensen vid RK = 1 motsvarar ingen effekt."
         )
 
     # -----------------------------
@@ -191,7 +191,7 @@ def render() -> None:
         )
         ph_df = ph.get("ph_test_results", pd.DataFrame())
     except Exception as e:
-        st.error(f"Kunde inte berakna Schoenfeld-test: {e}")
+        st.error(f"Kunde inte beräkna Schoenfeld-test: {e}")
         ph_df = pd.DataFrame()
 
     if ph_df is None or len(ph_df) == 0:
@@ -203,11 +203,11 @@ def render() -> None:
 
         view = ph_df.copy()
         view["Kovariat"] = view["covariate"].astype(str).map(lambda c: COVARIATE_LABELS.get(c, c))
-        view["Schoenfeld p-varde"] = pd.to_numeric(view["p_value"], errors="coerce")
+        view["Schoenfeld p-värde"] = pd.to_numeric(view["p_value"], errors="coerce")
         view["Brutet?"] = view["violated"].astype(bool)
-        view = view[["Kovariat", "Schoenfeld p-varde", "Brutet?"]]
+        view = view[["Kovariat", "Schoenfeld p-värde", "Brutet?"]]
 
-        styled = view.style.format({"Schoenfeld p-varde": "{:.4f}"}, na_rep="—").apply(
+        styled = view.style.format({"Schoenfeld p-värde": "{:.4f}"}, na_rep="—").apply(
             lambda r: [
                 f"background-color: {get_color('danger_bg', theme)}" if bool(r["Brutet?"]) else ""
                 for _ in r
@@ -216,16 +216,17 @@ def render() -> None:
         )
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
-    with st.expander("Vad ar PH-antagandet?"):
+    with st.expander("Vad är PH-antagandet?"):
         st.write(
-            "Cox-modellen antar proportional hazards (PH), dvs att effekten av en kovariat ar konstant over tid. "
-            "Schoenfeld-testet kan indikera avvikelser fran detta. Ett litet p-varde tyder pa att antagandet kan vara brutet."
+            "Cox-modellen antar att effekten av varje faktor är konstant över tid (proportional hazards). "
+            "Schoenfeld-testet kan indikera om detta antagande inte håller. "
+            "Ett litet p-värde tyder på att antagandet kan vara brutet."
         )
 
     # -----------------------------
     # Section C: Model Comparison (AIC)
     # -----------------------------
-    st.subheader("Modelljamforelse (AIC)")
+    st.subheader("Modelljämförelse (AIC)")
     aft_df = cox_df[["duration_months", "event_observed"] + covariates].dropna().copy()
     aic_rows = []
     models = [
@@ -233,7 +234,7 @@ def render() -> None:
         ("LogNormal AFT", LogNormalAFTFitter()),
         ("LogLogistic AFT", LogLogisticAFTFitter()),
     ]
-    with st.spinner("Jamfor parametriska modeller..."):
+    with st.spinner("Jämför parametriska modeller..."):
         for name, model in models:
             try:
                 model.fit(aft_df, duration_col="duration_months", event_col="event_observed")
@@ -244,7 +245,7 @@ def render() -> None:
 
     aic_df = pd.DataFrame(aic_rows)
     if aic_df["aic"].notna().sum() == 0:
-        st.warning("Kunde inte berakna AIC for de parametriska modellerna.")
+        st.warning("Kunde inte beräkna AIC för de parametriska modellerna.")
     else:
         best = aic_df.loc[aic_df["aic"].idxmin(), "modell"] if aic_df["aic"].notna().any() else None
         colors = [
@@ -281,7 +282,7 @@ def render() -> None:
                 }
             },
         )
-        st.caption("Lagre AIC innebar battre anpassning.")
+        st.caption("Lägre AIC innebär bättre anpassning.")
 
     # -----------------------------
     # Section D: Raw Covariate Sliders + predicted curve
@@ -314,10 +315,10 @@ def render() -> None:
             )
 
     try:
-        with st.spinner("Beraknar prediktion..."):
+        with st.spinner("Beräknar prediktion..."):
             pred = predict_survival_curve(cox_model, covariate_dict)
     except Exception as e:
-        st.error(f"Kunde inte berakna predikterad kurva: {e}")
+        st.error(f"Kunde inte beräkna predikterad kurva: {e}")
         st.stop()
 
     if pred is None or len(pred) == 0:
@@ -339,7 +340,7 @@ def render() -> None:
             mode="lines",
             name="Prediktion",
             line=dict(color=line_color, width=2.5),
-            hovertemplate="%{x:.0f} man<br>%{y:.3f}<extra></extra>",
+            hovertemplate="%{x:.0f} mån<br>%{y:.3f}<extra></extra>",
         )
     )
 
@@ -360,8 +361,8 @@ def render() -> None:
         **get_plotly_template(theme),
         height=360,
         margin=dict(l=50, r=20, t=20, b=40),
-        xaxis_title="Manader",
-        yaxis_title="Overlevnad",
+        xaxis_title="Månader",
+        yaxis_title="Överlevnad",
     )
     fig_pred.update_yaxes(range=[0, 1])
     st.plotly_chart(
@@ -377,4 +378,4 @@ def render() -> None:
             }
         },
     )
-    st.caption("Detta ar den ovillkorliga overlevnadskurvan fran tid noll.")
+    st.caption("Detta är den ovillkorliga överlevnadskurvan från tid noll.")

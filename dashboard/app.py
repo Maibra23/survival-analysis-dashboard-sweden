@@ -28,7 +28,7 @@ from dashboard.pages import (
 )
 
 st.set_page_config(
-    page_title="Overlevnadsanalys | Svenska Relationer",
+    page_title="Överlevnadsanalys | Svenska Relationer",
     layout="wide",
     page_icon="📊",
 )
@@ -37,12 +37,12 @@ theme = render_theme_toggle()
 apply_theme(theme)
 
 PAGES = {
-    "Oversikt": overview,
+    "Översikt": overview,
     "Min Relation": min_relation,
-    "Overlevnadskurvor": survival_curves,
+    "Överlevnadskurvor": survival_curves,
     "Riskfunktioner": hazard_rates,
     "Konkurrerande risker": competing_risks,
-    "Undergruppsjamforelse": subgroup_comparison,
+    "Undergruppsj​ämförelse": subgroup_comparison,
     "Modellvalidering": model_validation,
     "SCB Aggregatdata": scb_overlay,
     "Avancerad Analys": advanced_explorer,
@@ -57,9 +57,9 @@ selected_page = st.sidebar.radio(
 )
 
 with st.sidebar.expander("Datakatalog"):
-    st.markdown("**Relationstyper:** romantisk_aktenskap, romantisk_samboskap, arbetsplats, vanskap")
-    st.markdown("**Tidsmatning:** manader fran relationsstart")
-    st.markdown("**Handelse:** 1 = relation avslutad, 0 = pagar")
-    st.markdown("**Kalla:** Simulerad data kalibrerad mot SCB")
+    st.markdown("**Relationstyper:** romantisk_äktenskap, romantisk_samboskap, arbetsplats, vänskap")
+    st.markdown("**Tidsmätning:** månader från relationsstart")
+    st.markdown("**Händelse:** 1 = relation avslutad, 0 = pågår")
+    st.markdown("**Källa:** Simulerad data kalibrerad mot SCB")
 
 PAGES[selected_page].render()

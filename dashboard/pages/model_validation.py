@@ -16,7 +16,7 @@ from models.survival_models import fit_all_domains, validate_against_truth
 DOMAIN_LABELS = {
     "romantisk": "Romantisk",
     "arbetsplats": "Arbetsplats",
-    "vanskap": "Vanskap",
+    "vanskap": "Vänskap",
 }
 
 DOMAIN_TOKENS = {
@@ -26,7 +26,7 @@ DOMAIN_TOKENS = {
 }
 
 
-@st.cache_resource(show_spinner="Anpassar modeller for alla domaner...")
+@st.cache_resource(show_spinner="Anpassar modeller för alla domäner...")
 def _fit_all():
     df_all = load_all_domains()
     return fit_all_domains(df_all)
@@ -53,7 +53,7 @@ def render() -> None:
         st.stop()
 
     if validation_df is None or len(validation_df) == 0:
-        st.warning("Ingen valideringsdata kunde beraknas.")
+        st.warning("Ingen valideringsdata kunde beräknas.")
         st.stop()
 
     # --- Visual 11: Coverage probability summary ---
@@ -63,15 +63,15 @@ def render() -> None:
 
     if pct > 85:
         st.success(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-konfidensintervallet."
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet."
         )
     elif pct > 70:
         st.warning(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom KI. Nagot lagre an forvantat."
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet. Något lägre än förväntat."
         )
     else:
         st.error(
-            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom KI. Modellen kan ha systematiska problem."
+            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem."
         )
 
     # --- Scatter: True vs estimated ---
@@ -84,7 +84,7 @@ def render() -> None:
     )
 
     if len(scatter_df) == 0:
-        st.warning("Det finns inga giltiga punkter for sant vs skattat-diagrammet.")
+        st.warning("Det finns inga giltiga punkter för sant vs skattat-diagrammet.")
     else:
         template = get_plotly_template(theme)
         fig = go.Figure()
@@ -138,7 +138,7 @@ def render() -> None:
                     marker=dict(size=9, color=color, line=dict(width=0)),
                     error_y=yerr,
                     hovertemplate=(
-                        "Doman: %{fullData.name}<br>"
+                        "Domän: %{fullData.name}<br>"
                         "Kovariat: %{customdata[0]}<br>"
                         "Sant: %{x:.3f}<br>"
                         "Skattat: %{y:.3f}<extra></extra>"
@@ -153,7 +153,7 @@ def render() -> None:
                 x=[lo, hi],
                 y=[lo, hi],
                 mode="lines",
-                name="Perfekt overensstammelse",
+                name="Perfekt överensstämmelse",
                 line=dict(color=get_color("text_tertiary", theme), dash="dot", width=1.5),
                 hoverinfo="skip",
                 showlegend=False,
@@ -188,38 +188,34 @@ def render() -> None:
 
     with st.expander("Hur fungerar valideringen?"):
         st.markdown("""
-**Validering mot kanda parametrar**
+**Vad mäter vi?**
 
-Eftersom data ar simulerade med kanda sanna parametrar (lagrade i `config/true_parameters.json`),
-kan vi validera hur val modellen atervinner dessa parametrar.
+Eftersom vi använder simulerad data med kända "sanna" värden, kan vi kontrollera
+hur väl modellen återfinner dessa värden.
 
 **Sant vs. skattat diagram:**
-- Varje punkt representerar en kovariats sanna log-riskkvot (x) och skattade log-riskkvot (y)
-- Punkter nara diagonalen = god atervinning
-- Felstaplar visar 95% konfidensintervall
-- Farger representerar olika domaner
+- Varje punkt representerar en faktor: det sanna värdet (x) mot det skattade värdet (y)
+- Punkter nära diagonalen = modellen träffar rätt
+- Felstaplar visar osäkerhetsmarginalen
+- Färger visar olika domäner (romantisk, arbetsplats, vänskap)
 
-**Tackningsgrad (Coverage):**
-- Andelen kovariater dar det sanna vardet faller inom det skattade 95% KI
-- Forvantad tackningsgrad: 95% (om modellen ar korrekt specificerad)
+**Täckningsgrad:**
+- Andelen faktorer där det sanna värdet hamnar inom osäkerhetsmarginalen
+- Förväntat: 95% (om modellen är korrekt)
 - >85%: God modell
 - 70-85%: Acceptabel
 - <70%: Systematiska problem
 
 **Valideringstabell:**
-- Gron rad: Sant varde inom konfidensintervallet
-- Rod rad: Sant varde utanfor konfidensintervallet
-
-**Viktigt att notera:**
-Simulerade data uppfyller modellens antaganden per design. Verkliga data fran SCB
-skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
+- Grön rad: Sant värde inom marginalen
+- Röd rad: Sant värde utanför marginalen
         """)
 
     # --- Styled validation table ---
     table_df = validation_df.copy()
     table_df = table_df.rename(
         columns={
-            "domain": "Doman",
+            "domain": "Domän",
             "covariate": "Kovariat",
             "true_log_hr": "Sant log(RK)",
             "estimated_log_hr": "Skattat log(RK)",
@@ -227,10 +223,10 @@ skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
             "truth_in_ci": "Sanning i KI",
         }
     )
-    show_cols = ["Doman", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
+    show_cols = ["Domän", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
     for c in show_cols:
         if c not in table_df.columns:
-            st.warning("Valideringstabellen saknar forvantade kolumner.")
+            st.warning("Valideringstabellen saknar förväntade kolumner.")
             break
     else:
         styled = table_df[show_cols].style.format(
@@ -258,12 +254,12 @@ skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
     try:
         sens = _load_sensitivity()
     except Exception as e:
-        st.warning(f"Sensitivitetsfil saknas eller kunde inte lasas: {e}")
+        st.warning(f"Sensitivitetsfil saknas eller kunde inte läsas: {e}")
         st.stop()
 
     needed_cols = {"seed", "domain", "median_duration"}
     if not needed_cols.issubset(set(sens.columns)):
-        st.warning("Sensitivitetsdata saknar forvantade kolumner.")
+        st.warning("Sensitivitetsdata saknar förväntade kolumner.")
         st.stop()
 
     sens = sens.copy()
@@ -296,7 +292,7 @@ skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
                 mode="markers",
                 marker=dict(size=9, color=color),
                 showlegend=False,
-                hovertemplate="Fro: %{x}<br>Median: %{y:.1f} man<extra></extra>",
+                hovertemplate="Frö: %{x}<br>Median: %{y:.1f} mån<extra></extra>",
             ),
             row=1,
             col=i,
@@ -319,12 +315,12 @@ skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
                 col=i,
             )
 
-        fig_s.update_xaxes(title_text="Simuleringsfro", row=1, col=i)
+        fig_s.update_xaxes(title_text="Simuleringsfrö", row=1, col=i)
 
     fig_s.update_layout(
         **template,
-        title="Stabilitet over 5 simuleringar",
-        yaxis_title="Median varaktighet (manader)",
+        title="Stabilitet över 5 simuleringar",
+        yaxis_title="Median varaktighet (månader)",
         height=420,
         margin=dict(l=50, r=20, t=60, b=50),
     )
@@ -343,5 +339,5 @@ skulle sannolikt ge bredare konfidensintervall och lagre konkordansindex.
         },
     )
     st.caption(
-        "Varje punkt representerar en oberoende simulering. Smal spridning innebar att resultaten ar stabila."
+        "Varje punkt representerar en oberoende simulering. Smal spridning innebär att resultaten är stabila."
     )

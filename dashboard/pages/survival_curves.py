@@ -31,7 +31,7 @@ from scripts.loader import load_all_domains
 DOMAIN_CONFIG = {
     "romantisk": {"label": "Romantisk", "token": "romantic"},
     "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vanskap", "token": "friendship"},
+    "vanskap": {"label": "Vänskap", "token": "friendship"},
 }
 
 
@@ -45,7 +45,7 @@ def _load_data():
     return load_all_domains()
 
 
-@st.cache_resource(show_spinner="Anpassar overlevnadsmodell...")
+@st.cache_resource(show_spinner="Anpassar överlevnadsmodell...")
 def _fit_km_and_cox(domain: str):
     """Fit KM and Cox models for a domain, return (kmf, cox, T, E, cox_df)."""
     df_all = _load_data()
@@ -62,31 +62,32 @@ def _fit_km_and_cox(domain: str):
 
 
 def render() -> None:
-    """Render the Overlevnadskurvor page."""
+    """Render the Överlevnadskurvor page."""
     theme = st.session_state.get("theme", "light")
 
-    st.title("Overlevnadskurvor")
+    st.title("Överlevnadskurvor")
 
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kor forst: python scripts/simulate_swedish.py")
+        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
         st.stop()
 
     # Domain selector
     domain_options = list(DOMAIN_CONFIG.keys())
     domain_labels = [DOMAIN_CONFIG[d]["label"] for d in domain_options]
     selected_labels = st.multiselect(
-        "Valj domaner",
+        "Välj domäner",
         domain_labels,
         default=domain_labels,
+        key="sv_domains",
     )
     selected_domains = [
         d for d, lbl in zip(domain_options, domain_labels) if lbl in selected_labels
     ]
 
     if not selected_domains:
-        st.info("Valj minst en doman ovan.")
+        st.info("Välj minst en domän ovan.")
         st.stop()
 
     # Fit models for selected domains
@@ -168,7 +169,7 @@ def render() -> None:
             fig.add_annotation(
                 x=median,
                 y=0.5,
-                text=f"Median: {median:.0f} man",
+                text=f"Median: {median:.0f} mån",
                 showarrow=True,
                 arrowhead=0,
                 ax=0,
@@ -183,8 +184,8 @@ def render() -> None:
 
     fig.update_layout(
         **template,
-        xaxis_title="Tid (manader)",
-        yaxis_title="Overlevnadssannolikhet",
+        xaxis_title="Tid (månader)",
+        yaxis_title="Överlevnadssannolikhet",
         yaxis_range=[0, 1.05],
         height=450,
         margin={"l": 50, "r": 20, "t": 30, "b": 50},
@@ -221,13 +222,13 @@ def render() -> None:
         event_rate = d / n if n > 0 else 0
 
         table_rows.append({
-            "Doman": cfg["label"],
+            "Domän": cfg["label"],
             "N": f"{n:,}",
-            "Handelser (D)": f"{d:,}",
-            "Median (man)": f"{median:.0f}" if np.isfinite(median) else "—",
-            "1 ar (%)": f"{sf_12:.0%}" if not np.isnan(sf_12) else "—",
-            "5 ar (%)": f"{sf_60:.0%}" if not np.isnan(sf_60) else "—",
-            "Handelserat (%)": f"{event_rate:.0%}",
+            "Händelser (D)": f"{d:,}",
+            "Median (mån)": f"{median:.0f}" if np.isfinite(median) else "—",
+            "1 år (%)": f"{sf_12:.0%}" if not np.isnan(sf_12) else "—",
+            "5 år (%)": f"{sf_60:.0%}" if not np.isnan(sf_60) else "—",
+            "Händelserat (%)": f"{event_rate:.0%}",
         })
 
     st.table(table_rows)
@@ -249,16 +250,16 @@ def render() -> None:
                 violated = ph["ph_test_results"]
                 violated_covs = violated[violated["violated"]]["covariate"].tolist()
                 st.warning(
-                    f"Obs: Proportional hazards-antagandet ar brutet for "
+                    f"Obs: Proportional hazards-antagandet är brutet för "
                     f"{', '.join(violated_covs)}."
                 )
             else:
-                st.success("PH-antagandet uppfyllt for alla kovariater.")
+                st.success("PH-antagandet uppfyllt för alla kovariater.")
 
             ph_view = ph["ph_test_results"][["covariate", "p_value", "violated"]].rename(
                 columns={
                     "covariate": "Kovariat",
-                    "p_value": "p-varde",
+                    "p_value": "p-värde",
                     "violated": "Brutet?",
                 }
             )
@@ -267,10 +268,13 @@ def render() -> None:
     # --- Visual 3: Explanation expander ---
     with st.expander("Vad visar detta?"):
         st.markdown(
-            "Overlevnadskurvan visar andelen relationer som fortfarande "
-            "pagar vid varje tidpunkt. Nar kurvan sjunker snabbt innebar "
-            "det att manga relationer avslutas under den perioden. "
-            "Det skuggade omradet visar osakerhet i skattningen "
-            "(95% konfidensintervall). Ju bredare bandet ar, desto "
-            "mindre sakra ar vi pa den exakta sannolikheten."
+            """**Överlevnadskurvan** visar hur stor andel av relationerna som fortfarande
+pågår vid varje tidpunkt.
+
+- **När kurvan sjunker snabbt:** Många relationer avslutas under den perioden.
+- **När kurvan planar ut:** Relationerna som finns kvar blir mer stabila.
+- **Det skuggade området:** Visar osäkerhetsmarginalen i beräkningen. Tänk på det som
+  "vi är ganska säkra på att det verkliga värdet ligger någonstans inom detta område."
+- **Bredare band = större osäkerhet:** Ju bredare bandet är, desto mindre säkra är vi
+  på den exakta sannolikheten."""
         )

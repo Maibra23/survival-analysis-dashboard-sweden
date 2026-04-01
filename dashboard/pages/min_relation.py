@@ -26,33 +26,33 @@ from dashboard.components.theme import get_color, get_plotly_template, hex_to_rg
 DOMAIN_LABELS = {
     "romantisk": "Romantisk",
     "arbetsplats": "Arbetsplats",
-    "vanskap": "Vanskap",
+    "vanskap": "Vänskap",
 }
 
 DOMAIN_META = {
-    "romantisk": {"icon": "\u2764", "desc": "Aktenskap eller samboskap"},
-    "arbetsplats": {"icon": "\u2699", "desc": "Anstallning och arbetsgivare"},
-    "vanskap": {"icon": "\u2605", "desc": "Vanrelationer over tid"},
+    "romantisk": {"icon": "\u2764", "desc": "Äktenskap eller samboskap"},
+    "arbetsplats": {"icon": "\u2699", "desc": "Anställning och arbetsgivare"},
+    "vanskap": {"icon": "\u2605", "desc": "Vänskapsrelationer över tid"},
 }
 
 COVARIATE_LABELS = {
-    "age_at_marriage": "Alder vid giftermalet",
+    "age_at_marriage": "Ålder vid giftermålet",
     "education_mismatch": "Liknande utbildning",
     "has_children": "Har barn",
-    "same_sex_couple": "Samkonat par",
-    "foreign_born_either": "Utlandsfod (nagon)",
-    "region_storstadsomrade": "Storstadsomrade",
-    "marriage_order_2plus": "Gift 2+ ganger",
+    "same_sex_couple": "Samkönat par",
+    "foreign_born_either": "Utlandsfödd (någon)",
+    "region_storstadsomrade": "Storstadsområde",
+    "marriage_order_2plus": "Gift 2+ gånger",
     "sector_privat": "Privat sektor",
-    "age_at_start": "Alder vid start",
-    "education_hogskola": "Hogskoleutbildad",
-    "company_storforetag": "Storforetag",
-    "foreign_born": "Utlandsfod",
-    "contract_visstid": "Visstidsanstallning",
-    "geographic_annat_lan": "Annat lan",
+    "age_at_start": "Ålder vid start",
+    "education_hogskola": "Högskoleutbildad",
+    "company_storforetag": "Storföretag",
+    "foreign_born": "Utlandsfödd",
+    "contract_visstid": "Visstidsanställning",
+    "geographic_annat_lan": "Annat län",
     "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Foreningsliv",
-    "age_at_formation": "Alder vid start",
+    "origin_foreningsliv": "Föreningsliv",
+    "age_at_formation": "Ålder vid start",
 }
 
 
@@ -63,7 +63,7 @@ COVARIATE_LABELS = {
 
 def _step_indicator(current: int, theme: str) -> str:
     """Return HTML for the 3-step indicator."""
-    labels = {1: "Valj relationstyp", 2: "Beskriv din relation", 3: "Ditt resultat"}
+    labels = {1: "Välj relationstyp", 2: "Beskriv din relation", 3: "Ditt resultat"}
 
     dots = []
     for i in (1, 2, 3):
@@ -92,7 +92,7 @@ def _step_indicator(current: int, theme: str) -> str:
 def _render_step1(theme: str) -> None:
     """Render the relationship type selection cards."""
     st.markdown("## Min Relation")
-    st.markdown("Berakna sannolikheten att din relation varar")
+    st.markdown("Beräkna sannolikheten att din relation varar")
     st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
 
     cols = st.columns(3)
@@ -112,8 +112,8 @@ def _render_step1(theme: str) -> None:
                 st.rerun()
 
     st.markdown(
-        '<div class="info-box">Valj en relationstyp ovan. Du far sedan svara pa '
-        "nagra fragor och fa en personlig uppskattning.</div>",
+        '<div class="info-box">Välj en relationstyp ovan. Du får sedan svara på '
+        "några frågor och få en personlig uppskattning.</div>",
         unsafe_allow_html=True,
     )
 
@@ -122,22 +122,22 @@ def _render_step1(theme: str) -> None:
 # Step 2: Form
 # ---------------------------------------------------------------------------
 
-ROMANTISK_SUBTYPES = {"Gifta (aktenskap)": "aktenskap", "Sambor (samboskap)": "samboskap"}
-REGION_OPTIONS = {"Storstadsomrade": 1, "Storre stad": 0, "Landsbygd": 0}
+ROMANTISK_SUBTYPES = {"Gifta (äktenskap)": "aktenskap", "Sambor (samboskap)": "samboskap"}
+REGION_OPTIONS = {"Storstadsområde": 1, "Större stad": 0, "Landsbygd": 0}
 
 
 def _render_step2_romantisk(theme: str) -> None:
     """Render form for romantisk domain."""
-    subtype = st.selectbox("Ar ni gifta eller sambor?", list(ROMANTISK_SUBTYPES.keys()))
+    subtype = st.selectbox("Är ni gifta eller sambor?", list(ROMANTISK_SUBTYPES.keys()))
     duration_months = st.slider(
-        "Hur lange har ni varit tillsammans? (manader)", 0, 360, 60, step=6
+        "Hur länge har ni varit tillsammans? (månader)", 0, 360, 60, step=6
     )
     years = duration_months // 12
     months = duration_months % 12
-    st.caption(f"{years} ar {months} manader")
+    st.caption(f"{years} år {months} månader")
 
-    age_at_marriage = st.slider("Hur gammal var du nar ni gifte er?", 20, 60, 32)
-    education_match = st.radio("Har ni liknande utbildningsniva?", ["Ja", "Nej"], horizontal=True)
+    age_at_marriage = st.slider("Hur gammal var du när ni gifte er?", 20, 60, 32)
+    education_match = st.radio("Har ni liknande utbildningsnivå?", ["Ja", "Nej"], horizontal=True)
     children = st.radio("Har ni barn tillsammans?", ["Ja", "Nej"], horizontal=True)
     region = st.selectbox("Bor ni i en storstad?", list(REGION_OPTIONS.keys()))
 
@@ -159,15 +159,15 @@ def _render_step2_romantisk(theme: str) -> None:
 def _render_step2_arbetsplats(theme: str) -> None:
     """Render form for arbetsplats domain."""
     sector = st.selectbox("Vilken sektor?", ["Privat", "Offentlig"])
-    duration_months = st.slider("Hur lange har du arbetat dar? (manader)", 0, 360, 24, step=6)
+    duration_months = st.slider("Hur länge har du arbetat där? (månader)", 0, 360, 24, step=6)
     years = duration_months // 12
     months = duration_months % 12
-    st.caption(f"{years} ar {months} manader")
+    st.caption(f"{years} år {months} månader")
 
-    age_at_start = st.slider("Hur gammal var du nar du borjade?", 18, 65, 30)
-    education = st.radio("Har du hogskoleutbildning?", ["Ja", "Nej"], horizontal=True)
-    large_company = st.radio("Ar det ett storforetag?", ["Ja", "Nej"], horizontal=True)
-    contract = st.radio("Visstidsanstallning?", ["Ja", "Nej"], horizontal=True)
+    age_at_start = st.slider("Hur gammal var du när du började?", 18, 65, 30)
+    education = st.radio("Har du högskoleutbildning?", ["Ja", "Nej"], horizontal=True)
+    large_company = st.radio("Är det ett storföretag?", ["Ja", "Nej"], horizontal=True)
+    contract = st.radio("Visstidsanställning?", ["Ja", "Nej"], horizontal=True)
 
     return {
         "subtype": None,
@@ -184,23 +184,23 @@ def _render_step2_arbetsplats(theme: str) -> None:
 
 
 def _render_step2_vanskap(theme: str) -> None:
-    """Render form for vanskap domain."""
+    """Render form for vänskap domain."""
     origin_options = {
         "Arbete": "arbete",
-        "Foreningsliv": "foreningsliv",
+        "Föreningsliv": "foreningsliv",
         "Granne": "granne",
         "Skola": "skola",
         "Online": "online",
     }
-    origin = st.selectbox("Hur traffades ni?", list(origin_options.keys()))
-    duration_months = st.slider("Hur lange har ni varit vanner? (manader)", 0, 360, 36, step=6)
+    origin = st.selectbox("Hur träffades ni?", list(origin_options.keys()))
+    duration_months = st.slider("Hur länge har ni varit vänner? (månader)", 0, 360, 36, step=6)
     years = duration_months // 12
     months = duration_months % 12
-    st.caption(f"{years} ar {months} manader")
+    st.caption(f"{years} år {months} månader")
 
-    age_at_formation = st.slider("Hur gammal var du nar ni blev vanner?", 10, 70, 25)
-    contact = st.slider("Kontaktfrekvens (0=sallan, 10=dagligen)", 0, 10, 5)
-    different_region = st.radio("Bor ni i olika lan?", ["Ja", "Nej"], horizontal=True)
+    age_at_formation = st.slider("Hur gammal var du när ni blev vänner?", 10, 70, 25)
+    contact = st.slider("Kontaktfrekvens (0=sällan, 10=dagligen)", 0, 10, 5)
+    different_region = st.radio("Bor ni i olika län?", ["Ja", "Nej"], horizontal=True)
 
     return {
         "subtype": None,
@@ -228,14 +228,14 @@ def _render_step2(theme: str) -> None:
 
     badge_html = f'<span class="badge badge-success">{domain_label}</span>'
     st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
-    st.markdown("Svara pa fragorna nedan for att fa din personliga uppskattning")
+    st.markdown("Svara på frågorna nedan för att få din personliga uppskattning")
     st.markdown(_step_indicator(2, theme), unsafe_allow_html=True)
 
     form_data = STEP2_RENDERERS[domain](theme)
 
     col_left, col_right = st.columns([3, 1])
     with col_right:
-        if st.button("Berakna \u2192", use_container_width=True):
+        if st.button("Beräkna \u2192", use_container_width=True):
             st.session_state.mr_form = form_data
             st.session_state.mr_step = 3
             st.rerun()
@@ -317,18 +317,18 @@ def _render_survival_chart(
         **template,
         margin={"l": 40, "r": 20, "t": 20, "b": 50},
         height=200,
-        xaxis_title="Manader fran nu",
+        xaxis_title="Månader från nu",
         yaxis_title=None,
         yaxis_range=[0, 1.05],
         legend={"x": 0.02, "y": 0.98, "font": {"size": 10}},
         showlegend=True,
     )
 
-    # "Du ar har" annotation
+    # "Du är här" annotation
     fig.add_annotation(
         x=0,
         y=0,
-        text="Du ar har",
+        text="Du är här",
         showarrow=False,
         yshift=-20,
         font={"size": 10, "color": get_color("text_secondary", theme)},
@@ -338,8 +338,8 @@ def _render_survival_chart(
 
 
 def _render_risk_bars(hr_df: pd.DataFrame, covariate_dict: dict, theme: str) -> None:
-    """Render the 'Vad paverkar mest?' risk factor bars."""
-    st.markdown("**Vad paverkar mest?**")
+    """Render the 'Vad påverkar mest?' risk factor bars."""
+    st.markdown("**Vad påverkar mest?**")
 
     for _, row in hr_df.iterrows():
         cov = row["covariate"]
@@ -391,11 +391,11 @@ def _render_risk_bars(hr_df: pd.DataFrame, covariate_dict: dict, theme: str) -> 
 def _render_time_table(milestones: dict, theme: str) -> None:
     """Render the time horizon probability table."""
     milestone_labels = {
-        6: "6 manader",
-        12: "1 ar",
-        36: "3 ar",
-        60: "5 ar",
-        120: "10 ar",
+        6: "6 månader",
+        12: "1 år",
+        36: "3 år",
+        60: "5 år",
+        120: "10 år",
     }
 
     rows = []
@@ -445,10 +445,10 @@ def _render_median_comparison(
         )
         pop_prob = pop_result["conditional_probability"]
         delta = personal_prob - pop_prob
-        direction = "hogre" if delta > 0 else "lagre"
+        direction = "högre" if delta > 0 else "lägre"
         st.caption(
-            f"Genomsnittet for denna relationstyp ar {pop_prob:.0%}. "
-            f"Din uppskattning ar {abs(delta) * 100:.0f} procentenheter {direction}."
+            f"Genomsnittet för denna relationstyp är {pop_prob:.0%}. "
+            f"Din uppskattning är {abs(delta) * 100:.0f} procentenheter {direction}."
         )
     except Exception:
         pass
@@ -457,12 +457,12 @@ def _render_median_comparison(
 WHATIF_SCENARIOS = {
     "romantisk": [
         ("Om ni skaffar barn", "has_children", 1),
-        ("Om ni bor i storstadsomrade", "region_storstadsomrade", 1),
-        ("Om det ar ett omgifte", "marriage_order_2plus", 1),
+        ("Om ni bor i storstadsområde", "region_storstadsomrade", 1),
+        ("Om det är ett omgifte", "marriage_order_2plus", 1),
     ],
     "arbetsplats": [
         ("Om du byter till offentlig sektor", "sector_privat", 0),
-        ("Om du far tillsvidareanstallning", "contract_visstid", 0),
+        ("Om du får tillsvidareanställning", "contract_visstid", 0),
     ],
     "vanskap": [
         ("Om ni bor i samma stad", "geographic_annat_lan", 0),
@@ -482,7 +482,7 @@ def _render_whatif_scenarios(
     if not scenarios:
         return
 
-    with st.expander("Vad hander om...?"):
+    with st.expander("Vad händer om...?"):
         for label, cov_key, new_val in scenarios:
             checked = st.checkbox(label, key=f"whatif_{domain}_{cov_key}")
             if checked:
@@ -504,7 +504,7 @@ def _render_whatif_scenarios(
                         unsafe_allow_html=True,
                     )
                 except Exception:
-                    st.caption("Kunde inte berakna.")
+                    st.caption("Kunde inte beräkna.")
 
 
 def _render_step3(theme: str) -> None:
@@ -546,7 +546,7 @@ def _render_step3(theme: str) -> None:
     # Duration label
     years = duration // 12
     months_rem = duration % 12
-    duration_label = f"{years} ar" if months_rem == 0 else f"{years} ar {months_rem} man"
+    duration_label = f"{years} år" if months_rem == 0 else f"{years} år {months_rem} mån"
 
     # --- Big result box ---
     token_by_domain = {
@@ -557,10 +557,10 @@ def _render_step3(theme: str) -> None:
     accent = get_color(token_by_domain.get(domain, "accent"), theme)
     st.markdown(
         f'<div class="result-box">'
-        f'<p class="sub-label">Sannolikhet att er relation varar minst 12 manader till:</p>'
+        f'<p class="sub-label">Sannolikhet att er relation varar minst 12 månader till:</p>'
         f'<div class="big-num" style="color:{accent}">{cond_prob:.0%}</div>'
-        f'<div class="big-ci">(95% konfidensintervall: {ci_lower:.0%} \u2014 {ci_upper:.0%})</div>'
-        f'<p class="cond-note">Villkorat pa att ni redan varit tillsammans i {duration_label}</p>'
+        f'<div class="big-ci">(95% osäkerhetsmarginal: {ci_lower:.0%} \u2014 {ci_upper:.0%})</div>'
+        f'<p class="cond-note">Villkorat på att ni redan varit tillsammans i {duration_label}</p>'
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -596,18 +596,18 @@ def _render_step3(theme: str) -> None:
     _render_whatif_scenarios(cox_model, domain, covariates, duration, cond_prob, theme)
 
     # --- Methodology expander ---
-    with st.expander("Hur beraknas detta?"):
+    with st.expander("Hur beräknas detta?"):
         st.markdown(
-            "Vi anvander en Cox proportional hazards-modell kalibrerad mot SCB:s "
-            "officiella statistik. Sannolikheten ar **villkorad** pa att er relation "
-            "redan har varat den tid du angav."
+            """Vi använder en statistisk modell som är kalibrerad mot SCB:s officiella statistik
+om svenska relationer. Sannolikheten är **villkorad** på att er relation redan har
+varat den tid du angav — det betyder att vi räknar med att ni redan "klarat" den första perioden."""
         )
 
     # --- Caveat ---
     st.markdown(
-        '<div class="caveat">Obs: Modellen tar inte hansyn till sannolikheten att din partner '
-        "hittar denna kalkylator och att det paverkar er relation. Vissa saker ligger bortom "
-        "statistikens rackvidd.</div>",
+        '<div class="caveat">Obs: Modellen tar inte hänsyn till sannolikheten att din partner '
+        "hittar denna kalkylator och att det påverkar er relation. Vissa saker ligger bortom "
+        "statistikens räckvidd.</div>",
         unsafe_allow_html=True,
     )
 
