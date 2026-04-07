@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from dashboard.components.layout import render_alert_card, render_empty_state, render_plotly_chart_box
 from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from scripts.loader import load_all_domains
@@ -128,7 +129,8 @@ def _median_and_ci_months(kmf) -> tuple[float, float, float]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Undergruppsj​ämförelse")
+    st.markdown("## Undergruppsjämförelse")
+    st.caption("Kaplan–Meier per undergrupp med log-rank test.")
 
     domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
     group_label = st.selectbox("Jämför efter", list(SUBGROUP_VARS[domain].keys()))
@@ -158,7 +160,10 @@ def render() -> None:
     # Basic edge-case guard: need at least 2 groups
     groups = df[group_col].unique().tolist()
     if len(groups) < 2:
-        st.info("Det finns bara en grupp i vald uppdelning, så ingen jämförelse kan göras.")
+        render_empty_state(
+            "För få grupper",
+            "Det finns bara en grupp i vald uppdelning — välj en annan jämförelsevariabel.",
+        )
         st.stop()
 
     # Fit KM per group
@@ -223,27 +228,21 @@ def render() -> None:
 
     fig.update_layout(
         **template,
+        title="Överlevnad per undergrupp",
         xaxis_title="Tid (månader)",
         yaxis_title="Överlevnadssannolikhet",
         yaxis_range=[0, 1.05],
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 50, "b": 50},
         legend={"x": 0.7, "y": 0.95},
     )
     fig.update_xaxes(range=[0, time_max])
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "undergrupp_km",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Skuggade band visar osäkerhetsmarginal per grupp.",
+        filename="undergrupp_km",
+        theme=theme,
     )
 
     # Summary table: Grupp | N | Median (man) | 95% KI
@@ -268,7 +267,7 @@ def render() -> None:
             }
         )
 
-    st.table(table_rows)
+    st.dataframe(pd.DataFrame(table_rows), use_container_width=True, hide_index=True)
 
     # CSV download
     csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
@@ -311,9 +310,9 @@ def render() -> None:
         st.markdown("Skillnad i median överlevnad: —")
 
     if p_value < 0.05:
-        st.success("Statistiskt signifikant skillnad")
+        render_alert_card("success", "Signifikans", "p < 0,05 — skillnaden i kurvorna är statistiskt säkerställd (gruppnivå).")
     else:
-        st.info("Ingen signifikant skillnad påvisad")
+        render_alert_card("info", "Signifikans", "p ≥ 0,05 — ingen säkerställd skillnad i detta test.")
 
     with st.expander("Vad är log-rank-testet?"):
         st.markdown("""

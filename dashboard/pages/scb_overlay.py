@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+from dashboard.components.layout import render_alert_card, render_plotly_chart_box
 from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
@@ -43,13 +44,11 @@ def _load_simulated() -> pd.DataFrame:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("SCB Aggregatdata")
-
-    st.markdown("""
-    Denna sida visar hur väl den simulerade datan stämmer överens med verklig
-    svensk statistik från **Statistiska centralbyrån (SCB)**. God överensstämmelse
-    ger förtroende för att modellens resultat är realistiska.
-    """)
+    st.markdown("## SCB Aggregatdata")
+    st.caption(
+        "Jämför simulerad data med officiell svensk statistik (SCB). "
+        "God överensstämmelse stärker tillförlitligheten i modellresultat."
+    )
 
     with st.expander("📊 Hur använder jag denna sida?", expanded=False):
         st.markdown("""
@@ -147,7 +146,11 @@ verkligheten korrekt.
             "hogskola_lang": "Högskola lång",
         }
         if "education_level" not in sim.columns:
-            st.warning("Simulerad data saknar kolumnen education_level.")
+            render_alert_card(
+                "warning",
+                "Kolumn saknas",
+                "Simulerad data saknar kolumnen education_level.",
+            )
         else:
             sim_counts = sim["education_level"].astype(str).value_counts(normalize=True).to_dict()
             sim_prop = {}
@@ -179,29 +182,20 @@ verkligheten korrekt.
             )
             fig_edu.update_layout(
                 **template,
+                title="Utbildningsfördelning: SCB vs simulering",
                 barmode="group",
                 yaxis_title="Andel",
                 xaxis_title="Utbildningsnivå",
                 height=420,
-                margin=dict(l=50, r=20, t=30, b=50),
+                margin=dict(l=50, r=20, t=50, b=50),
                 legend=dict(x=0.02, y=0.98),
             )
             fig_edu.update_yaxes(tickformat=".0%")
-            st.plotly_chart(
+            render_plotly_chart_box(
                 fig_edu,
-                use_container_width=True,
-                config={
-                    "toImageButtonOptions": {
-                        "format": "png",
-                        "filename": "utbildning_jamforelse",
-                        "height": 600,
-                        "width": 1000,
-                        "scale": 2,
-                    }
-                },
-            )
-            st.caption(
-                "Källa: SCB Utbildningsregistret (UF0506). Simuleringens utbildningsfördelning kalibrerad mot verkliga svenska proportioner."
+                caption="Källa: SCB Utbildningsregistret (UF0506). Jämför staplar för kalibrering.",
+                filename="utbildning_jamforelse",
+                theme=theme,
             )
 
     # --- Visual 14: Divorce-by-age heatmap ---
@@ -248,21 +242,11 @@ verkligheten korrekt.
             height=480,
             margin=dict(l=70, r=20, t=50, b=50),
         )
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig_hm,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "skilsmassa_heatmap",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
-        )
-        st.caption(
-            "Mörkare färg innebär fler skilsmässor. Åldersgruppen 35-49 år har konsekvent högst skilsmässotal."
+            caption="Mörkare cell = fler skilsmässor. Höga värden ofta i åldersgruppen 35–49 år.",
+            filename="skilsmassa_heatmap",
+            theme=theme,
         )
 
     # --- Additional SCB charts: monthly marriage/divorce ---
@@ -315,18 +299,11 @@ verkligheten korrekt.
             margin=dict(l=50, r=20, t=50, b=60),
             legend=dict(x=0.02, y=0.98),
         )
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig_m,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "giftermal_manad",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
+            caption="Säsongsvariation och externa chocker (t.ex. pandemi) kan synas i serierna.",
+            filename="giftermal_manad",
+            theme=theme,
         )
 
     # --- Additional SCB charts: marriage duration ---
@@ -346,7 +323,11 @@ verkligheten korrekt.
         d["år"] = pd.to_numeric(d["år"], errors="coerce")
         col = "Äktenskapets medelvaraktighet i antal år"
         if col not in d.columns:
-            st.warning("scb_marriage_duration.csv har oväntad kolumnstruktur.")
+            render_alert_card(
+                "warning",
+                "Felaktig kolumnstruktur",
+                "scb_marriage_duration.csv har oväntad kolumnstruktur.",
+            )
         else:
             d[col] = pd.to_numeric(d[col], errors="coerce")
             d = d.dropna(subset=["år", col]).sort_values("år")
@@ -368,18 +349,11 @@ verkligheten korrekt.
                 height=420,
                 margin=dict(l=50, r=20, t=50, b=50),
             )
-            st.plotly_chart(
+            render_plotly_chart_box(
                 fig_d,
-                use_container_width=True,
-                config={
-                    "toImageButtonOptions": {
-                        "format": "png",
-                        "filename": "varaktighet_ar",
-                        "height": 600,
-                        "width": 1000,
-                        "scale": 2,
-                    }
-                },
+                caption="Medelvaraktighet vid skilsmässa enligt SCB — jämför med simulerade medianer.",
+                filename="varaktighet_ar",
+                theme=theme,
             )
 
     with st.expander("Hur tolkar jag SCB-jämförelsen?"):

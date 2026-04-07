@@ -6,6 +6,8 @@ from typing import Any, Iterable, Optional
 
 import streamlit as st
 
+from dashboard.components.layout import render_alert_card
+
 logger = logging.getLogger(__name__)
 
 
@@ -23,8 +25,7 @@ def safe_error(user_message: str, exception: Exception, context: str = "") -> No
     log_prefix = f"{context}: " if context else ""
     logger.error("%s%s: %s", log_prefix, type(exception).__name__, exception)
 
-    # Show only generic message to user
-    st.error(user_message)
+    render_alert_card("danger", "Ett fel uppstod", user_message)
 
 
 def safe_warning(
@@ -40,7 +41,7 @@ def safe_warning(
     if exception:
         log_prefix = f"{context}: " if context else ""
         logger.warning("%s%s: %s", log_prefix, type(exception).__name__, exception)
-    st.warning(user_message)
+    render_alert_card("warning", "Varning", user_message)
 
 
 def escape_html(text: Any) -> str:

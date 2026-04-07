@@ -15,20 +15,12 @@ import plotly.graph_objects as go
 import streamlit as st
 from lifelines import NelsonAalenFitter
 
+from config.ui_constants import DOMAIN_CONFIG
+from dashboard.components.layout import render_alert_card, render_empty_state, render_plotly_chart_box
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from models.survival_models import _prepare_domain_df
 from scripts.loader import load_all_domains
 
-
-# ---------------------------------------------------------------------------
-# Domain display config
-# ---------------------------------------------------------------------------
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
-}
 
 # Piecewise exponential breakpoints and hazard rates from simulation (romantic)
 ROMANTIC_PIECEWISE_BREAKPOINTS = [0, 12, 36, 84, 180, 360]
@@ -64,12 +56,17 @@ def render() -> None:
     """Render the Riskfunktioner page."""
     theme = st.session_state.get("theme", "light")
 
-    st.title("Riskfunktioner")
+    st.markdown("## Riskfunktioner")
+    st.caption("Nelson–Aalen-baserad risk över tid med valbar utjämning.")
 
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
+        render_alert_card(
+            "danger",
+            "Data saknas",
+            "Simulerad data saknas. Kör först: python scripts/simulate_swedish.py",
+        )
         st.stop()
 
     # Visual 4: Interpretation caption
@@ -93,7 +90,10 @@ def render() -> None:
     ]
 
     if not selected_domains:
-        st.info("Välj minst en domän.")
+        render_empty_state(
+            "Ingen domän vald",
+            "Välj minst en domän i listan ovan.",
+        )
         st.stop()
 
     # Bandwidth slider
@@ -213,25 +213,19 @@ def render() -> None:
 
     fig.update_layout(
         **template,
+        title="Riskfunktion h(t)",
         xaxis_title="Tid (månader)",
         yaxis_title="Riskfunktion h(t)",
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 50, "b": 50},
         legend={"x": 0.65, "y": 0.95},
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "riskfunktion",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Stegfunktion (romantiskt) visar simuleringsmodell; slät kurva är skattad från data.",
+        filename="riskfunktion",
+        theme=theme,
     )
 
     with st.expander("Hur tolkar jag riskfunktionen?"):

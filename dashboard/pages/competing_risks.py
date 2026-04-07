@@ -3,6 +3,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from config.ui_constants import COVARIATE_LABELS
+from dashboard.components.layout import render_alert_card, render_empty_state, render_plotly_chart_box
 from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from scripts.loader import load_all_domains
@@ -46,27 +48,6 @@ CAUSE_LABELS: dict[str, str] = {
     "life_transition": "Livssituationsförändring",
     # Censur (om den skulle visas)
     "censored": "Censurerad",
-}
-
-
-COVARIATE_LABELS = {
-    "age_at_marriage": "Ålder vid giftermålet",
-    "education_mismatch": "Liknande utbildning",
-    "has_children": "Har barn",
-    "same_sex_couple": "Samkönat par",
-    "foreign_born_either": "Utlandsfödd (någon)",
-    "region_storstadsomrade": "Storstadsområde",
-    "marriage_order_2plus": "Gift 2+ gånger",
-    "sector_privat": "Privat sektor",
-    "age_at_start": "Ålder vid start",
-    "education_hogskola": "Högskoleutbildad",
-    "company_storforetag": "Storföretag",
-    "foreign_born": "Utlandsfödd",
-    "contract_visstid": "Visstidsanställning",
-    "geographic_annat_lan": "Annat län",
-    "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Föreningsliv",
-    "age_at_formation": "Ålder vid start",
 }
 
 
@@ -244,7 +225,8 @@ def _cause_palette(theme: str) -> list[str]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Konkurrerande risker")
+    st.markdown("## Konkurrerande risker")
+    st.caption("Kumulativ incidens (Aalen–Johansen) och orsaksspecifika riskkvoter.")
 
     domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
 
@@ -271,7 +253,10 @@ def render() -> None:
         st.stop()
 
     if not cifs:
-        st.info("Inga konkurrerande orsaker hittades i datan för vald domän.")
+        render_empty_state(
+            "Inga orsaker att visa",
+            "Inga konkurrerande orsaker hittades i datan för vald domän.",
+        )
         st.stop()
 
     template = get_plotly_template(theme)
@@ -304,26 +289,20 @@ def render() -> None:
 
     fig.update_layout(
         **template,
+        title="Kumulativ incidens per orsak",
         xaxis_title="Tid (månader)",
         yaxis_title="Kumulativ incidens (CIF)",
         yaxis_range=[0, 1.05],
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 50, "b": 50},
         legend={"x": 0.65, "y": 0.95},
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "kumulativ_incidens",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Stackade ytor visar hur olika avslutsorsaker ackumuleras över tid.",
+        filename="kumulativ_incidens",
+        theme=theme,
     )
 
     with st.expander("Vad är konkurrerande risker?"):
@@ -385,11 +364,10 @@ förväntas avslutas på grund av konflikt inom 5 år.
     )
 
     # --- Visual 9 explanatory note (exact text requested) ---
-    st.info(
-        "Till skillnad från en vanlig överlevnadskurva tar denna analys\n"
-        "hänsyn till att relationer kan avslutas av flera olika orsaker. Om vi\n"
-        "ignorerade konkurrerande orsaker skulle vi överskatta risken för varje\n"
-        "enskild orsak."
+    render_alert_card(
+        "info",
+        "Om konkurrerande risker",
+        "Till skillnad från en vanlig överlevnadskurva tar denna analys hänsyn till att relationer kan avslutas av flera olika orsaker. Om vi ignorerade konkurrerande orsaker skulle vi överskatta risken för varje enskild orsak.",
     )
 
     # --- Visual 8: Cause-specific hazard ratios ---
@@ -418,7 +396,11 @@ förväntas avslutas på grund av konflikt inom 5 år.
 
     summary = cox.summary.copy()
     if "exp(coef)" not in summary.columns:
-        st.error("Cox-resultatet saknar kolumn för riskkvot (exp(coef)).")
+        render_alert_card(
+            "danger",
+            "Saknad kolumn",
+            "Cox-resultatet saknar kolumn för riskkvot (exp(coef)).",
+        )
         st.stop()
 
     hr_series = summary["exp(coef)"].astype(float)
@@ -467,29 +449,19 @@ förväntas avslutas på grund av konflikt inom 5 år.
 
     fig_hr.update_layout(
         **template,
+        title="Orsaksspecifika riskkvoter",
         xaxis_title="Log(RK) (vänster = skyddande, höger = ökad risk)",
         yaxis_title="",
-        height=max(360, 28 * len(hr_df)),
-        margin={"l": 140, "r": 30, "t": 30, "b": 50},
+        height=max(380, 28 * len(hr_df)),
+        margin={"l": 140, "r": 30, "t": 50, "b": 50},
         showlegend=False,
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig_hr,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "orsaksspecifik_hr",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
-    )
-    st.caption(
-        "Denna analys visar vilka faktorer som ökar eller minskar risken\n"
-        "för just denna specifika orsak, jämfört med alla andra orsaker."
+        caption="Faktorer som ökar eller minskar risken för vald orsak jämfört med övriga orsaker.",
+        filename="orsaksspecifik_hr",
+        theme=theme,
     )
 
     with st.expander("Hur tolkar jag detta diagram?"):
@@ -524,13 +496,17 @@ valda orsaken medan de andra orsakerna behandlas som censurering.
     cause_label = _cause_display_name(selected_cause)
     domain_phrase = DOMAIN_CONTEXT_PHRASE.get(domain, domain)
     if len(hr_df) == 0:
-        st.warning("Inga riskkvoter kunde visas för denna orsak.")
+        render_alert_card(
+            "warning",
+            "Inga riskkvoter",
+            "Inga riskkvoter kunde visas för denna orsak.",
+        )
     elif len(hr_df) == 1:
         row = hr_df.iloc[0]
-        st.info(
-            f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
-            f"**{domain_phrase}** visar enbart faktorn **{row['label']}** en riskkvot "
-            f"RK = **{row['hr']:.2f}** (jämfört med referensnivån för den faktorn)."
+        render_alert_card(
+            "info",
+            "Exempel",
+            f"För orsaken {cause_label} bland {domain_phrase} visar enbart faktorn {row['label']} en riskkvot RK = {row['hr']:.2f} (jämfört med referensnivån för den faktorn).",
         )
     else:
         idx_max = hr_df["hr"].idxmax()
@@ -538,15 +514,14 @@ valda orsaken medan de andra orsakerna behandlas som censurering.
         risk_row = hr_df.loc[idx_max]
         prot_row = hr_df.loc[idx_min]
         if idx_max == idx_min:
-            st.info(
-                f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
-                f"**{domain_phrase}** har alla faktorer samma skattade RK i denna körning "
-                f"(RK = **{risk_row['hr']:.2f}** för **{risk_row['label']}**)."
+            render_alert_card(
+                "info",
+                "Exempel",
+                f"För orsaken {cause_label} bland {domain_phrase} har alla faktorer samma skattade RK i denna körning (RK = {risk_row['hr']:.2f} för {risk_row['label']}).",
             )
         else:
-            st.info(
-                f"**Exempel för vald parameter:** För orsaken **{cause_label}** bland "
-                f"**{domain_phrase}** ökar **{risk_row['label']}** (RK = **{risk_row['hr']:.2f}**) "
-                f"risken mest jämfört med referens, medan **{prot_row['label']}** "
-                f"(RK = **{prot_row['hr']:.2f}**) är mest skyddande i denna jämförelse."
+            render_alert_card(
+                "info",
+                "Exempel",
+                f"För orsaken {cause_label} bland {domain_phrase} ökar {risk_row['label']} (RK = {risk_row['hr']:.2f}) risken mest jämfört med referens, medan {prot_row['label']} (RK = {prot_row['hr']:.2f}) är mest skyddande i denna jämförelse.",
             )

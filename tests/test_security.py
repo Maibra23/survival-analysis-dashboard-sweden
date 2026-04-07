@@ -25,9 +25,9 @@ class TestSecurityHelpers:
             validate_domain("invalid")
 
     def test_safe_error_hides_exception_details_from_users(self):
-        with patch("dashboard.components.security.st.error") as mock_error:
+        with patch("dashboard.components.security.render_alert_card") as mock_alert:
             safe_error("Ett fel uppstod.", RuntimeError("secret path"), "test")
-        mock_error.assert_called_once_with("Ett fel uppstod.")
+        mock_alert.assert_called_once_with("danger", "Ett fel uppstod", "Ett fel uppstod.")
 
 
 class TestThemeNormalization:

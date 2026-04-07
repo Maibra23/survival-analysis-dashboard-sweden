@@ -18,45 +18,10 @@ import streamlit as st
 
 from typing import Optional
 
+from config.ui_constants import COVARIATE_LABELS, DOMAIN_LABELS, DOMAIN_META
+from dashboard.components.layout import render_plotly_chart_box
 from dashboard.components.security import escape_html, safe_error, validate_domain
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
-
-
-# ---------------------------------------------------------------------------
-# Swedish labels
-# ---------------------------------------------------------------------------
-
-DOMAIN_LABELS = {
-    "romantisk": "Romantisk",
-    "arbetsplats": "Arbetsplats",
-    "vanskap": "Vänskap",
-}
-
-DOMAIN_META = {
-    "romantisk": {"icon": "\u2764", "desc": "Äktenskap eller samboskap"},
-    "arbetsplats": {"icon": "\u2699", "desc": "Anställning och arbetsgivare"},
-    "vanskap": {"icon": "\u2605", "desc": "Vänskapsrelationer över tid"},
-}
-
-COVARIATE_LABELS = {
-    "age_at_marriage": "Ålder vid giftermålet",
-    "education_mismatch": "Liknande utbildning",
-    "has_children": "Har barn",
-    "same_sex_couple": "Samkönat par",
-    "foreign_born_either": "Utlandsfödd (någon)",
-    "region_storstadsomrade": "Storstadsområde",
-    "marriage_order_2plus": "Gift 2+ gånger",
-    "sector_privat": "Privat sektor",
-    "age_at_start": "Ålder vid start",
-    "education_hogskola": "Högskoleutbildad",
-    "company_storforetag": "Storföretag",
-    "foreign_born": "Utlandsfödd",
-    "contract_visstid": "Visstidsanställning",
-    "geographic_annat_lan": "Annat län",
-    "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Föreningsliv",
-    "age_at_formation": "Ålder vid start",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +60,7 @@ def _step_indicator(current: int, theme: str) -> str:
 def _render_step1(theme: str) -> None:
     """Render the relationship type selection cards."""
     st.markdown("## Min Relation")
-    st.markdown("Beräkna sannolikheten att din relation varar")
+    st.caption("Beräkna sannolikheten att din relation varar — stegvis guide.")
     st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
 
     cols = st.columns(3)
@@ -642,22 +607,14 @@ def _render_step3(theme: str) -> None:
     _render_median_comparison(cox_model, domain, duration, cond_prob, theme)
 
     # --- Survival curve chart ---
-    st.markdown('<div class="chart-container">', unsafe_allow_html=True)
     fig = _render_survival_chart(curve_df, theme, domain, duration)
-    st.plotly_chart(
+    fig.update_layout(height=320)
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "min_relation",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Villkorad överlevnad framåt i tid. Jämför med populationsbaserad referens.",
+        filename="min_relation",
+        theme=theme,
     )
-    st.markdown("</div>", unsafe_allow_html=True)
 
     # --- Risk factors ---
     _render_risk_bars(hr_df, covariates, theme)

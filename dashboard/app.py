@@ -1,69 +1,102 @@
 """Main Streamlit application entry point.
 
-NOTE: To avoid Streamlit's automatic multi-page discovery,
-run from project root: streamlit run run_app.py
-
-Alternatively, run from this file if you prefer, but note that
-Streamlit may show extra navigation from auto-discovered pages.
+Run from project root:
+  streamlit run dashboard/app.py
 """
+
+from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT))
 
 import streamlit as st
 
-from dashboard.components.theme import render_theme_toggle, apply_theme
-from dashboard.pages import (
-    overview,
-    min_relation,
-    survival_curves,
-    hazard_rates,
-    competing_risks,
-    subgroup_comparison,
-    model_validation,
-    scb_overlay,
-    advanced_explorer,
-)
+from dashboard.components.layout import render_brand_header, render_trust_footer
+from dashboard.components.theme import apply_theme, render_theme_toggle
 
 st.set_page_config(
     page_title="Överlevnadsanalys | Svenska Relationer",
     layout="wide",
     page_icon="📊",
+    initial_sidebar_state="expanded",
 )
 
 theme = render_theme_toggle()
 apply_theme(theme)
+render_brand_header()
 
-PAGES = {
-    "Översikt": overview,
-    "Min Relation": min_relation,
-    "Överlevnadskurvor": survival_curves,
-    "Riskfunktioner": hazard_rates,
-    "Konkurrerande risker": competing_risks,
-    "Undergruppsj​ämförelse": subgroup_comparison,
-    "Modellvalidering": model_validation,
-    "SCB Aggregatdata": scb_overlay,
-    "Avancerad Analys": advanced_explorer,
+_SP = _ROOT / "dashboard" / "streamlit_pages"
+
+pages = {
+    "Utforska": [
+        st.Page(
+            str(_SP / "pg_overview.py"),
+            title="Översikt",
+            icon=":material/dashboard:",
+            default=True,
+        ),
+        st.Page(
+            str(_SP / "pg_min_relation.py"),
+            title="Min Relation",
+            icon=":material/favorite:",
+        ),
+    ],
+    "Analys": [
+        st.Page(
+            str(_SP / "pg_survival_curves.py"),
+            title="Överlevnadskurvor",
+            icon=":material/show_chart:",
+        ),
+        st.Page(
+            str(_SP / "pg_hazard_rates.py"),
+            title="Riskfunktioner",
+            icon=":material/timeline:",
+        ),
+        st.Page(
+            str(_SP / "pg_competing_risks.py"),
+            title="Konkurrerande risker",
+            icon=":material/layers:",
+        ),
+        st.Page(
+            str(_SP / "pg_subgroup_comparison.py"),
+            title="Undergruppsjämförelse",
+            icon=":material/groups:",
+        ),
+    ],
+    "Validering": [
+        st.Page(
+            str(_SP / "pg_model_validation.py"),
+            title="Modellvalidering",
+            icon=":material/verified:",
+        ),
+        st.Page(
+            str(_SP / "pg_scb_overlay.py"),
+            title="SCB Aggregatdata",
+            icon=":material/database:",
+        ),
+        st.Page(
+            str(_SP / "pg_advanced_explorer.py"),
+            title="Avancerad Analys",
+            icon=":material/tune:",
+        ),
+    ],
 }
 
-# Sidebar navigation (keep Swedish)
-st.sidebar.markdown("### Navigering")
-selected_page = st.sidebar.radio(
-    "Navigering",
-    list(PAGES.keys()),
-    label_visibility="collapsed",
-)
+with st.sidebar:
+    with st.expander("Datakatalog", expanded=False):
+        st.markdown(
+            "**Relationstyper:** romantisk_äktenskap, romantisk_samboskap, arbetsplats, vänskap"
+        )
+        st.markdown("**Tidsmätning:** månader från relationsstart")
+        st.markdown("**Händelse:** 1 = relation avslutad, 0 = pågår")
+        st.markdown("**Källa:** Simulerad data kalibrerad mot SCB")
+    st.markdown(
+        "[Liveversion (Streamlit Cloud)](https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/)"
+    )
 
-with st.sidebar.expander("Datakatalog"):
-    st.markdown("**Relationstyper:** romantisk_äktenskap, romantisk_samboskap, arbetsplats, vänskap")
-    st.markdown("**Tidsmätning:** månader från relationsstart")
-    st.markdown("**Händelse:** 1 = relation avslutad, 0 = pågår")
-    st.markdown("**Källa:** Simulerad data kalibrerad mot SCB")
-
-st.sidebar.markdown(
-    "[Liveversion (Streamlit Cloud)](https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/)"
-)
-
-PAGES[selected_page].render()
+nav = st.navigation(pages)
+nav.run()
+render_trust_footer()

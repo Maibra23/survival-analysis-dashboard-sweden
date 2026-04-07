@@ -3,6 +3,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
+from config.ui_constants import COVARIATE_LABELS, DOMAIN_CONFIG
+from dashboard.components.layout import render_alert_card, render_plotly_chart_box
 from dashboard.components.security import safe_error
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
@@ -19,37 +21,6 @@ from models.survival_models import (
     check_and_handle_ph_violation,
     predict_survival_curve,
 )
-
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
-}
-
-
-COVARIATE_LABELS = {
-    # romantisk
-    "age_at_marriage": "Ålder vid giftermål",
-    "education_mismatch": "Utbildningsskillnad",
-    "has_children": "Har barn",
-    "same_sex_couple": "Samkönat par",
-    "foreign_born_either": "Utrikes född (någon)",
-    "region_storstadsomrade": "Storstadsområde",
-    "marriage_order_2plus": "Andra+ giftermålet",
-    # arbetsplats
-    "sector_privat": "Privat sektor",
-    "age_at_start": "Ålder vid anställning",
-    "education_hogskola": "Högskoleutbildning",
-    "company_storforetag": "Storföretag",
-    "foreign_born": "Utrikes född",
-    "contract_visstid": "Visstidsanställning",
-    # vanskap
-    "geographic_annat_lan": "Annat län",
-    "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Via föreningsliv",
-    "age_at_formation": "Ålder vid vänskapens början",
-}
 
 
 @st.cache_data(show_spinner="Laddar data...")
@@ -92,7 +63,8 @@ def _safe_quantile_range(s: pd.Series) -> tuple[float, float, float]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Avancerad Analys")
+    st.markdown("## Avancerad Analys")
+    st.caption("Forest plot, PH-diagnostik, AIC-jämförelse och prediktion med kovariater.")
 
     domain = st.selectbox("Välj domän", ["romantisk", "arbetsplats", "vanskap"])
 
@@ -122,7 +94,7 @@ def render() -> None:
         st.stop()
 
     if hr_df is None or len(hr_df) == 0:
-        st.warning("Inga riskkvoter kunde beräknas.")
+        render_alert_card("warning", "Inga riskkvoter", "Inga riskkvoter kunde beräknas.")
     else:
         labels = [COVARIATE_LABELS.get(c, c) for c in hr_df["covariate"].astype(str).tolist()]
         hr = pd.to_numeric(hr_df["hazard_ratio"], errors="coerce").values
@@ -164,23 +136,17 @@ def render() -> None:
 
         fig_forest.update_layout(
             **get_plotly_template(theme),
-            height=max(360, 40 * len(labels)),
-            margin=dict(l=180, r=30, t=30, b=40),
+            title="Riskkvoter (forest plot)",
+            height=max(380, 40 * len(labels)),
+            margin=dict(l=180, r=30, t=50, b=40),
             xaxis_title="Riskkvot (RK)",
             yaxis_title="",
         )
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig_forest,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "forest_plot",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
+            caption="Felstaplar visar osäkerhetsmarginal. Vertikal linje vid RK = 1.",
+            filename="forest_plot",
+            theme=theme,
         )
 
     with st.expander("Vad visar detta?"):
@@ -208,11 +174,15 @@ def render() -> None:
         ph_df = pd.DataFrame()
 
     if ph_df is None or len(ph_df) == 0:
-        st.warning("Inga PH-testresultat kunde visas.")
+        render_alert_card("warning", "Inga PH-resultat", "Inga PH-testresultat kunde visas.")
     else:
         any_violation = bool(ph_df["violated"].any()) if "violated" in ph_df.columns else False
         if any_violation:
-            st.warning("Minst en kovariat bryter mot PH-antagandet (p < 0.05).")
+            render_alert_card(
+                "warning",
+                "PH-antagande",
+                "Minst en kovariat bryter mot PH-antagandet (p < 0.05).",
+            )
 
         view = ph_df.copy()
         view["Kovariat"] = view["covariate"].astype(str).map(lambda c: COVARIATE_LABELS.get(c, c))
@@ -287,9 +257,17 @@ Prova en annan domän eller kontrollera datavalideringen.
 
     # Check data quality before fitting
     if len(aft_df) < 50:
-        st.warning(f"För få observationer ({len(aft_df)}) för tillförlitlig modelljämförelse.")
+        render_alert_card(
+            "warning",
+            "För lite data",
+            f"För få observationer ({len(aft_df)}) för tillförlitlig modelljämförelse.",
+        )
     elif aft_df["event_observed"].sum() < 10:
-        st.warning("För få händelser i data för tillförlitlig modelljämförelse.")
+        render_alert_card(
+            "warning",
+            "För lite data",
+            "För få händelser i data för tillförlitlig modelljämförelse.",
+        )
 
     aic_rows = []
     models = [
@@ -308,14 +286,15 @@ Prova en annan domän eller kontrollera datavalideringen.
 
     aic_df = pd.DataFrame(aic_rows)
     if aic_df["aic"].notna().sum() == 0:
-        st.warning(
-            "Kunde inte beräkna AIC för de parametriska modellerna. "
-            "Detta kan bero på numeriska problem i data (extrema värden, "
-            "för få händelser, eller konvergensproblem). Prova att byta domän."
+        render_alert_card(
+            "warning",
+            "AIC kunde inte beräknas",
+            "Kunde inte beräkna AIC för de parametriska modellerna. Detta kan bero på numeriska problem i data (extrema värden, för få händelser, eller konvergensproblem). Prova att byta domän.",
         )
-        st.info(
-            "**Felsökning:** Kontrollera 'Modellvalidering'-sidan för att "
-            "verifiera att underliggande data är korrekt."
+        render_alert_card(
+            "info",
+            "Felsökning",
+            "Kontrollera Modellvalidering-sidan för att verifiera att underliggande data är korrekt.",
         )
     else:
         best = aic_df.loc[aic_df["aic"].idxmin(), "modell"] if aic_df["aic"].notna().any() else None
@@ -335,26 +314,24 @@ Prova en annan domän eller kontrollera datavalideringen.
         )
         fig_aic.update_layout(
             **get_plotly_template(theme),
-            height=360,
-            margin=dict(l=50, r=20, t=30, b=60),
+            title="Modelljämförelse (AIC)",
+            height=400,
+            margin=dict(l=50, r=20, t=50, b=60),
             yaxis_title="AIC",
             xaxis_title="",
         )
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig_aic,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "aic_jamforelse",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
+            caption="Lägre AIC = bättre balans mellan passform och komplexitet.",
+            filename="aic_jamforelse",
+            theme=theme,
         )
         if best:
-            st.success(f"**{best}** har lägst AIC och passar data bäst.")
+            render_alert_card(
+                "success",
+                "Bästa modell",
+                f"{best} har lägst AIC och passar data bäst.",
+            )
         st.caption("Lägre AIC innebär bättre anpassning. Markerad stapel visar bästa modellen.")
 
     # -----------------------------
@@ -450,7 +427,7 @@ faktorer påverkar den förväntade relationsvaraktigheten.
         st.stop()
 
     if pred is None or len(pred) == 0:
-        st.warning("Ingen predikterad kurva kunde visas.")
+        render_alert_card("warning", "Ingen kurva", "Ingen predikterad kurva kunde visas.")
         st.stop()
 
     pred = pred.replace([np.inf, -np.inf], np.nan).dropna(subset=["time", "survival_probability"])
@@ -487,24 +464,18 @@ faktorer påverkar den förväntade relationsvaraktigheten.
 
     fig_pred.update_layout(
         **get_plotly_template(theme),
-        height=360,
-        margin=dict(l=50, r=20, t=20, b=40),
+        title="Predikterad överlevnad",
+        height=420,
+        margin=dict(l=50, r=20, t=50, b=40),
         xaxis_title="Månader",
         yaxis_title="Överlevnad",
     )
     fig_pred.update_yaxes(range=[0, 1])
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig_pred,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "prediktion_kurva",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Ovillkorlig överlevnad från tid noll med vald kovariatprofil.",
+        filename="prediktion_kurva",
+        theme=theme,
     )
 
     # Dynamic interpretation based on current selection
@@ -574,7 +545,7 @@ faktorer påverkar den förväntade relationsvaraktigheten.
             narrative_parts.append(f"Riskfaktorer: {', '.join(active_factors)}")
 
         if narrative_parts:
-            st.info(" | ".join(narrative_parts))
+            render_alert_card("info", "Tolkning", " | ".join(narrative_parts))
 
         if np.isfinite(median_months):
             st.write(

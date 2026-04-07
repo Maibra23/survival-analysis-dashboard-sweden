@@ -14,6 +14,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from config.ui_constants import DOMAIN_CONFIG
+from dashboard.components.layout import render_alert_card, render_empty_state, render_plotly_chart_box
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 from models.survival_models import (
     _prepare_domain_df,
@@ -23,17 +25,6 @@ from models.survival_models import (
     get_domain_covariates,
 )
 from scripts.loader import load_all_domains
-
-
-# ---------------------------------------------------------------------------
-# Domain display config
-# ---------------------------------------------------------------------------
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
-}
 
 
 # ---------------------------------------------------------------------------
@@ -66,12 +57,17 @@ def render() -> None:
     """Render the Överlevnadskurvor page."""
     theme = st.session_state.get("theme", "light")
 
-    st.title("Överlevnadskurvor")
+    st.markdown("## Överlevnadskurvor")
+    st.caption("Kaplan–Meier med konfidensband, median och valfri tidszoom.")
 
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
+        render_alert_card(
+            "danger",
+            "Data saknas",
+            "Simulerad data saknas. Kör först: python scripts/simulate_swedish.py",
+        )
         st.stop()
 
     # Domain selector
@@ -88,7 +84,10 @@ def render() -> None:
     ]
 
     if not selected_domains:
-        st.info("Välj minst en domän ovan.")
+        render_empty_state(
+            "Ingen domän vald",
+            "Välj minst en domän i listan ovan för att visa kurvor.",
+        )
         st.stop()
 
     # Time horizon slider
@@ -197,27 +196,21 @@ def render() -> None:
 
     fig.update_layout(
         **template,
+        title="Överlevnadskurvor (Kaplan–Meier)",
         xaxis_title="Tid (månader)",
         yaxis_title="Överlevnadssannolikhet",
         yaxis_range=[0, 1.05],
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 50, "b": 50},
         legend={"x": 0.7, "y": 0.95},
     )
     fig.update_xaxes(range=[0, time_max])
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "overlevnadskurva",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Skuggade band = osäkerhetsmarginal. Streck vid median där tillämpligt.",
+        filename="overlevnadskurva",
+        theme=theme,
     )
 
     # --- Visual 2: Summary table with N and D ---
@@ -245,7 +238,8 @@ def render() -> None:
             "Händelserat (%)": f"{event_rate:.0%}",
         })
 
-    st.table(table_rows)
+    df_sum = pd.DataFrame(table_rows)
+    st.dataframe(df_sum, use_container_width=True, hide_index=True)
 
     # CSV download
     csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
@@ -293,12 +287,17 @@ tidigt i äktenskapet än senare.
             if ph["any_violation"]:
                 violated = ph["ph_test_results"]
                 violated_covs = violated[violated["violated"]]["covariate"].tolist()
-                st.warning(
-                    f"Obs: Proportional hazards-antagandet är brutet för "
-                    f"{', '.join(violated_covs)}."
+                render_alert_card(
+                    "warning",
+                    "PH-antagande",
+                    f"Proportional hazards-antagandet är brutet för {', '.join(violated_covs)}.",
                 )
             else:
-                st.success("PH-antagandet uppfyllt för alla kovariater.")
+                render_alert_card(
+                    "success",
+                    "PH-antagande",
+                    "PH-antagandet uppfyllt för alla kovariater.",
+                )
 
             ph_view = ph["ph_test_results"][["covariate", "p_value", "violated"]].rename(
                 columns={

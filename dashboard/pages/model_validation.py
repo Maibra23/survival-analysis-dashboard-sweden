@@ -4,6 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+from dashboard.components.layout import render_alert_card, render_plotly_chart_box
 from dashboard.components.security import safe_error, safe_warning
 from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
@@ -43,7 +44,8 @@ def render() -> None:
     from dashboard.components.theme import normalize_theme
 
     theme = normalize_theme(st.session_state.get("theme", "light"))
-    st.title("Modellvalidering")
+    st.markdown("## Modellvalidering")
+    st.caption("Sant vs skattat, täckningsgrad och sensitivitet över simuleringsfrön.")
 
     try:
         _ = load_all_domains()
@@ -60,7 +62,7 @@ def render() -> None:
         st.stop()
 
     if validation_df is None or len(validation_df) == 0:
-        st.warning("Ingen valideringsdata kunde beräknas.")
+        render_alert_card("warning", "Ingen valideringsdata", "Ingen valideringsdata kunde beräknas.")
         st.stop()
 
     # Domain filter
@@ -77,7 +79,7 @@ def render() -> None:
         validation_df = validation_df[validation_df["domain"] == domain_map[domain_filter]].copy()
 
     if len(validation_df) == 0:
-        st.info("Ingen data för vald domän.")
+        render_alert_card("info", "Ingen data", "Ingen data för vald domän.")
         st.stop()
 
     # --- Visual 11: Coverage probability summary ---
@@ -86,16 +88,22 @@ def render() -> None:
     pct = (covered / total * 100) if total > 0 else 0.0
 
     if pct > 85:
-        st.success(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet."
+        render_alert_card(
+            "success",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet.",
         )
     elif pct > 70:
-        st.warning(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet. Något lägre än förväntat."
+        render_alert_card(
+            "warning",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet — något lägre än förväntat.",
         )
     else:
-        st.error(
-            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem."
+        render_alert_card(
+            "danger",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem.",
         )
 
     # --- Scatter: True vs estimated ---
@@ -108,7 +116,11 @@ def render() -> None:
     )
 
     if len(scatter_df) == 0:
-        st.warning("Det finns inga giltiga punkter för sant vs skattat-diagrammet.")
+        render_alert_card(
+            "warning",
+            "Inga diagramdata",
+            "Det finns inga giltiga punkter för sant vs skattat-diagrammet.",
+        )
     else:
         template = get_plotly_template(theme)
         fig = go.Figure()
@@ -196,18 +208,11 @@ def render() -> None:
         fig.update_xaxes(range=[lo, hi])
         fig.update_yaxes(range=[lo, hi])
 
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "validering_scatter",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
+            caption="Punkter nära diagonalen innebär god återfinning av sanna log(RK).",
+            filename="validering_scatter",
+            theme=theme,
         )
 
     with st.expander("Hur fungerar valideringen?"):
@@ -250,7 +255,11 @@ hur väl modellen återfinner dessa värden.
     show_cols = ["Domän", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
     for c in show_cols:
         if c not in table_df.columns:
-            st.warning("Valideringstabellen saknar förväntade kolumner.")
+            render_alert_card(
+                "warning",
+                "Tabellfel",
+                "Valideringstabellen saknar förväntade kolumner.",
+            )
             break
     else:
         styled = table_df[show_cols].style.format(
@@ -331,7 +340,11 @@ tillförlitlighet.
 
     needed_cols = {"seed", "domain", "median_duration"}
     if not needed_cols.issubset(set(sens.columns)):
-        st.warning("Sensitivitetsdata saknar förväntade kolumner.")
+        render_alert_card(
+            "warning",
+            "Sensitivitetsdata",
+            "Sensitivitetsdata saknar förväntade kolumner.",
+        )
         st.stop()
 
     sens = sens.copy()
@@ -397,19 +410,9 @@ tillförlitlighet.
         margin=dict(l=50, r=20, t=60, b=50),
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig_s,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "sensitivitet",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
-    )
-    st.caption(
-        "Varje punkt representerar en oberoende simulering. Smal spridning innebär att resultaten är stabila."
+        caption="Varje punkt: oberoende simulering. Smal spridning = stabil medianvaraktighet.",
+        filename="sensitivitet",
+        theme=theme,
     )
