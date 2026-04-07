@@ -132,6 +132,21 @@ mot verkliga svenska mönster från SCB.
                 "—" if (event_rate is None or np.isnan(event_rate)) else f"{event_rate*100:.1f}%",
             )
 
+    with st.expander("Vad betyder N, median och eventfrekvens?"):
+        st.markdown("""
+**N (stickprovsstorlek)**  
+Antal simulerade relationer i domänen som Kaplan–Meier-kurvan bygger på. Just nu: **5 000** för romantiska och arbetsplatsrelationer, **3 000** för vänskap (standard i `scripts/simulate_swedish.py`, funktionen `generate_all_datasets`). Större N ger oftast smalare konfidensintervall och stabilare skattningar, men längre körtid när du regenererar data.
+
+**Median (mån)**  
+Tid i månader när **50 %** av kohorten upplevt en **händelse** (relation avslutad) enligt KM-kurvan. Exempel: median **138,9 mån** betyder ungefär att hälften av relationerna avslutats inom ca **11,6 år**; hälften varat längre eller censurerats senare (beroende på hur stor andel som är censurerade).
+
+**Eventfrekvens**  
+Andel observationer där `event_observed = 1`, dvs. relationen **avslutats** med en konkret händelse i simuleringen (resten kan vara **censurerade**: fortfarande pågående eller avklippta vid uppföljningstiden). Exempel: **47,5 %** innebär att ungefär hälften fått en händelse och hälften inte (censur), i linje med hur simuleringen är kalibrerad.
+
+**Ändra stickprovsstorlek**  
+I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...)`, `simulate_workplace(n=10_000, ...)` och `simulate_friendships(n=5_000, ...)` — kör sedan `python scripts/simulate_swedish.py` och ladda om appen.
+        """)
+
     # Hero chart (Visual 15): 3 clean KM curves, no CI bands.
     fig = go.Figure()
     for domain in ["romantisk", "arbetsplats", "vanskap"]:

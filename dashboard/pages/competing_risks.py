@@ -24,6 +24,31 @@ DOMAIN_CONTEXT_PHRASE = {
 }
 
 
+# Human-readable Swedish labels for simulated event_type codes (legend, tables, hover).
+CAUSE_LABELS: dict[str, str] = {
+    # Romantiskt — äktenskap
+    "skilsmassa": "Skilsmässa",
+    "dodsfall": "Dödsfall",
+    "emigration": "Emigration",
+    # Romantiskt — samboskap
+    "separation": "Separation",
+    "converted_to_marriage": "Övergång till äktenskap",
+    # Arbetsplats
+    "egen_uppsagning": "Egen uppsägning",
+    "arbetsgivare_uppsagning": "Arbetsgivarens uppsägning",
+    "pension": "Pension",
+    "sjukskrivning": "Sjukskrivning",
+    "foraldraledighet": "Föräldraledighet",
+    "visstid_utgang": "Visstidsanställning upphör",
+    # Vänskap
+    "distance_drift": "Geografisk distansering",
+    "conflict": "Konflikt",
+    "life_transition": "Livssituationsförändring",
+    # Censur (om den skulle visas)
+    "censored": "Censurerad",
+}
+
+
 COVARIATE_LABELS = {
     "age_at_marriage": "Ålder vid giftermålet",
     "education_mismatch": "Liknande utbildning",
@@ -195,8 +220,11 @@ def _cif_at_months(cif_df: pd.DataFrame, months: float) -> float:
 
 
 def _cause_display_name(cause: str) -> str:
-    # Keep Swedish-like tokens; just make it a bit more readable if underscores exist.
-    return str(cause).replace("_", " ")
+    key = str(cause).strip()
+    if key in CAUSE_LABELS:
+        return CAUSE_LABELS[key]
+    # Fallback: readable token if a new cause is added in simulation without a label yet.
+    return key.replace("_", " ")
 
 
 def _cause_palette(theme: str) -> list[str]:

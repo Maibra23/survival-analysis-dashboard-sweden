@@ -123,7 +123,7 @@ graph TB
 
 ## Deployment
 
-- **Streamlit Community Cloud:** https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/
+- **Streamlit Community Cloud:** https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/
 - **Source:** GitHub repo connected in the Cloud workspace; entrypoint `dashboard/app.py` on branch `master`.
 
 ## Summary

@@ -7,7 +7,7 @@ This repo is designed to be:
 - Methodologically explicit (assumptions, known biases, validation)
 - A strong portfolio artifact for data science / applied statistics / analytics engineering roles
 
-**Live app (Streamlit Community Cloud):** https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/
+**Live app (Streamlit Community Cloud):** https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/
 
 ---
 
@@ -39,7 +39,7 @@ Key pages:
 
 ---
 
-## Why this is interesting (for observers / recruiters)
+## Why this is interesting
 
 This project intentionally demonstrates end-to-end applied survival analysis work:
 
@@ -158,7 +158,35 @@ Important limitations:
 - Friendship domain is currently fully simulated (no SCB calibration source).
 - Covariates are baseline-only (no time-varying covariates).
 
-For details, including assumptions and bias discussion, see `METHODOLOGY.md`.
+### Methodology (practical summary)
+
+**Data sources**
+- **SCB (Statistics Sweden):** Aggregate tables via pxweb (marriage/divorce, duration at divorce, education, migration-related series) cached under `data/raw/`. Used for calibration and overlays, not individual records.
+- **Simulated microdata:** `scripts/simulate_swedish.py` generates romantic (n=5,000), workplace (n=5,000), and friendship (n=3,000) rows with competing events and censoring; outputs in `data/simulated/`.
+
+**Key assumptions**
+- Hazards and base rates treated as stable over the synthetic observation window (no calendar-time trends in the simulator).
+- Cox models assume proportional hazards; Schoenfeld-type checks appear where relevant in the app.
+- Censoring is independent of the event process conditional on covariates in the simulation (real data could violate this).
+- Covariates are generated with structured dependencies (e.g. education → age → income → region) and are baseline-fixed (no time-varying covariates in-app).
+
+**Statistical methods**
+- **Kaplan–Meier:** Non-parametric survival with Greenwood-style uncertainty where shown.
+- **Cox proportional hazards:** Covariate effects on overall hazard; separate fits per domain where used.
+- **Competing risks:** Cause-specific framing with **Aalen–Johansen** cumulative incidence (CIF) on the *Konkurrerande risker* page—avoids interpreting naive KM as “probability of cause k” when other causes exist.
+- **Conditional survival** (*Min Relation*): \(S(t \mid T>t_0, X) = S(t\mid X)/S(t_0\mid X)\) for “having already lasted \(t_0\)”.
+
+**Evaluation (Modellvalidering and tests)**
+- Discrimination: concordance (C-index) for Cox-style models where reported.
+- Calibration: decile-style comparisons and Brier-style ideas where implemented.
+- **Anti-circular validation:** True log-hazard ratios live in `config/true_parameters.json` and are not estimated from the same outputs used to “tune” the simulator (design guardrail F1).
+
+**Known biases (short list)**
+- Synthetic data match the generative story → coefficients and C-index can look better than on real SCB microdata (which is not used here).
+- Selection, left truncation, and informative censoring in the real world are only partially mirrored.
+- Friendship domain is not SCB-calibrated.
+
+For the full technical write-up, assumptions, and bias catalog, see [`METHODOLOGY.md`](METHODOLOGY.md).
 
 ---
 

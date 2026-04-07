@@ -63,7 +63,7 @@ with st.sidebar.expander("Datakatalog"):
     st.markdown("**Källa:** Simulerad data kalibrerad mot SCB")
 
 st.sidebar.markdown(
-    "[Liveversion (Streamlit Cloud)](https://survival-analysis-dashboard-s-mmtuysxr3fsdxqsrk7bcqbe.streamlit.app/)"
+    "[Liveversion (Streamlit Cloud)](https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/)"
 )
 
 PAGES[selected_page].render()
