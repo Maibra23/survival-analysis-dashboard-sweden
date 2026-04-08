@@ -31,10 +31,10 @@ def render_theme_toggle() -> str:
     st.session_state.theme = theme
     is_dark = theme == "dark"
 
-    _, toggle_col = st.columns([8, 1])
+    # Keep enough width so the label never wraps vertically.
+    _, toggle_col = st.columns([6, 2])
     with toggle_col:
-        label = "Mörkt" if is_dark else "Ljust"
-        toggled = st.toggle(label, value=is_dark, key="theme_toggle")
+        toggled = st.toggle("Mörkt läge", value=is_dark, key="theme_toggle")
         if toggled != is_dark:
             st.session_state.theme = "dark" if toggled else "light"
             st.rerun()
@@ -178,6 +178,14 @@ def apply_theme(theme: str) -> None:
         border-color: {border_subtle};
     }}
 
+    /* Hide Streamlit heading anchor/link icons */
+    a.stMarkdownHeaderAnchor {{
+        display: none !important;
+    }}
+    [data-testid="stMarkdownContainer"] a[href^="#"] {{
+        display: none !important;
+    }}
+
     /* Toggle */
     [data-testid="stAppViewContainer"] .stToggle label span {{
         font-size: 12px !important;
@@ -194,8 +202,10 @@ def apply_theme(theme: str) -> None:
         box-shadow: 0 1px 3px rgba(0,0,0,0.04);
     }}
 
-    /* Chart shell */
-    .chart-shell {{
+    /* Chart shell: apply to Streamlit blocks that contain Plotly. Split open/close HTML
+       divs do not wrap st.plotly_chart (each st.* is a separate DOM node), so we style
+       the element-container that actually holds the chart. */
+    section.main div.element-container:has([data-testid="stPlotlyChart"]) {{
         background: {bg_tertiary};
         border: 1px solid {border_subtle};
         border-radius: 12px;

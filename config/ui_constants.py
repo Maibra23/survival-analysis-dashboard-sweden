@@ -89,6 +89,22 @@ def get_data_currency_date(project_root: Path | None = None) -> str:
 def default_plotly_export_config(filename: str, height: int = 600, width: int = 1000) -> dict:
     """Standard Plotly modebar export options."""
     return {
+        # Keep the UI clean/banking-grade: only show export on hover.
+        "displayModeBar": "hover",
+        "displaylogo": False,
+        "modeBarButtonsToRemove": [
+            "select2d",
+            "lasso2d",
+            "zoom2d",
+            "pan2d",
+            "zoomIn2d",
+            "zoomOut2d",
+            "autoScale2d",
+            "resetScale2d",
+            "hoverClosestCartesian",
+            "hoverCompareCartesian",
+            "toggleSpikelines",
+        ],
         "toImageButtonOptions": {
             "format": "png",
             "filename": filename,

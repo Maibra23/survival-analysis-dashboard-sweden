@@ -1,0 +1,10 @@
+repos:
+  - repo: local
+    hooks:
+      - id: verify-swedish-ui
+        name: Verify Swedish UI (Streamlit)
+        entry: python3 scripts/verify_swedish_ui.py
+        language: system
+        pass_filenames: false
+        types: [python]
+

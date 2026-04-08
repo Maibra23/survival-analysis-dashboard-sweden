@@ -182,23 +182,23 @@ Kurvorna visar hur stor andel av relationerna som fortfarande pågår vid varje 
             unsafe_allow_html=True,
         )
         if st.button("Öppna Min Relation", key="qa_min_rel", use_container_width=True):
-            st.switch_page("dashboard/streamlit_pages/pg_min_relation.py")
+            st.switch_page("streamlit_pages/pg_min_relation.py")
     with q2:
         st.markdown(
             '<div class="action-card"><h4>Överlevnadskurvor</h4><p>KM med konfidensintervall</p></div>',
             unsafe_allow_html=True,
         )
         if st.button("Öppna kurvor", key="qa_curves", use_container_width=True):
-            st.switch_page("dashboard/streamlit_pages/pg_survival_curves.py")
+            st.switch_page("streamlit_pages/pg_survival_curves.py")
     with q3:
         st.markdown(
             '<div class="action-card"><h4>Undergrupper</h4><p>Jämför grupper</p></div>',
             unsafe_allow_html=True,
         )
         if st.button("Öppna undergrupper", key="qa_sub", use_container_width=True):
-            st.switch_page("dashboard/streamlit_pages/pg_subgroup_comparison.py")
+            st.switch_page("streamlit_pages/pg_subgroup_comparison.py")
 
-    with st.expander("📖 Om projektet", expanded=False):
+    with st.expander("Om projektet", expanded=False):
         st.markdown("""
 **Vad är detta?**
 

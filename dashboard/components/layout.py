@@ -139,27 +139,41 @@ def render_plotly_chart_box(
     filename: str = "chart",
     theme: Optional[str] = None,
     use_container_width: bool = True,
+    axes_reset_in_modebar: bool = False,
+    plotly_config: Optional[dict[str, Any]] = None,
+    chart_key: Optional[str] = None,
 ) -> None:
-    """Plotly figure inside elevated chart shell with optional caption."""
+    """Plotly figure inside elevated chart shell with optional caption.
+
+    axes_reset_in_modebar keeps zoom in/out and reset/home on the hover toolbar.
+    plotly_config is merged onto default (later keys win). chart_key remounts the chart.
+    """
     th = normalize_theme(theme or st.session_state.get("theme", "light"))
     muted = get_color("text_tertiary", th)
 
-    st.markdown(
-        '<div class="chart-shell" role="region" aria-label="Diagram">',
-        unsafe_allow_html=True,
-    )
-    st.plotly_chart(
-        fig,
-        use_container_width=use_container_width,
-        config=default_plotly_export_config(filename),
-    )
+    base_cfg = default_plotly_export_config(filename)
+    if axes_reset_in_modebar:
+        keep = frozenset({"autoScale2d", "resetScale2d", "zoomIn2d", "zoomOut2d"})
+        mb = [b for b in base_cfg.get("modeBarButtonsToRemove", []) if b not in keep]
+        base_cfg = {**base_cfg, "modeBarButtonsToRemove": mb}
+    cfg: dict[str, Any] = {**base_cfg, **(plotly_config or {})}
+    plotly_kwargs: dict[str, Any] = {
+        "use_container_width": use_container_width,
+        "config": cfg,
+    }
+    if chart_key is not None:
+        plotly_kwargs["key"] = chart_key
+
+    # Shell styling is global CSS on .element-container:has([data-testid="stPlotlyChart"])
+    # (see theme.apply_theme). Do not wrap with raw <div> — Streamlit renders each st call
+    # as a sibling block, so an opening <div> in st.markdown stays empty.
+    st.plotly_chart(fig, **plotly_kwargs)
     if caption:
         safe_cap = html.escape(caption)
         st.markdown(
             f'<p class="chart-caption" style="color:{muted};font-size:12px;margin:8px 0 0 0;">{safe_cap}</p>',
             unsafe_allow_html=True,
         )
-    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_alert_card(

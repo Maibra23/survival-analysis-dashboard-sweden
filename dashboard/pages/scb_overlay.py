@@ -50,7 +50,7 @@ def render() -> None:
         "God överensstämmelse stärker tillförlitligheten i modellresultat."
     )
 
-    with st.expander("📊 Hur använder jag denna sida?", expanded=False):
+    with st.expander("Hur använder jag denna sida?", expanded=False):
         st.markdown("""
 **Syftet med SCB-jämförelsen:**
 
@@ -182,7 +182,7 @@ verkligheten korrekt.
             )
             fig_edu.update_layout(
                 **template,
-                title="Utbildningsfördelning: SCB vs simulering",
+                title="Utbildningsfördelning: SCB mot simulering",
                 barmode="group",
                 yaxis_title="Andel",
                 xaxis_title="Utbildningsnivå",

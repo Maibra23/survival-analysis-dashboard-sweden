@@ -91,12 +91,17 @@ def _render_step1(theme: str) -> None:
 # ---------------------------------------------------------------------------
 
 ROMANTISK_SUBTYPES = {"Gifta (äktenskap)": "aktenskap", "Sambor (samboskap)": "samboskap"}
+ROMANTISK_AGE_SLIDER_LABEL = {
+    "aktenskap": "Hur gammal var du när ni gifte er?",
+    "samboskap": "Hur gammal var du när ni började bo tillsammans?",
+}
 REGION_OPTIONS = {"Storstadsområde": 1, "Större stad": 0, "Landsbygd": 0}
 
 
 def _render_step2_romantisk(theme: str) -> None:
     """Render form for romantisk domain."""
     subtype = st.selectbox("Är ni gifta eller sambor?", list(ROMANTISK_SUBTYPES.keys()))
+    subtype_key = ROMANTISK_SUBTYPES[subtype]
     duration_months = st.slider(
         "Hur länge har ni varit tillsammans? (månader)", 0, 360, 60, step=6
     )
@@ -104,13 +109,16 @@ def _render_step2_romantisk(theme: str) -> None:
     months = duration_months % 12
     st.caption(f"{years} år {months} månader")
 
-    age_at_marriage = st.slider("Hur gammal var du när ni gifte er?", 20, 60, 32)
+    age_label = ROMANTISK_AGE_SLIDER_LABEL.get(
+        subtype_key, ROMANTISK_AGE_SLIDER_LABEL["aktenskap"]
+    )
+    age_at_marriage = st.slider(age_label, 20, 60, 32)
     education_match = st.radio("Har ni liknande utbildningsnivå?", ["Ja", "Nej"], horizontal=True)
     children = st.radio("Har ni barn tillsammans?", ["Ja", "Nej"], horizontal=True)
     region = st.selectbox("Bor ni i en storstad?", list(REGION_OPTIONS.keys()))
 
     return {
-        "subtype": ROMANTISK_SUBTYPES[subtype],
+        "subtype": subtype_key,
         "duration_months": duration_months,
         "covariates": {
             "age_at_marriage": float(age_at_marriage),
@@ -323,28 +331,73 @@ def _render_survival_chart(
         )
     )
 
-    # "Du ar har" vertical line
+    months_arr = curve_df["months_from_now"].to_numpy(dtype=float)
+    prob_arr = curve_df["probability"].to_numpy(dtype=float)
+    prob_at_line = float(np.interp(0.0, months_arr, prob_arr))
+
+    # User placement on the curve at "nu" (x=0) — same idea as riskfunktion peak markers (hazard_rates.py)
+    fig.add_trace(
+        go.Scatter(
+            x=[0.0],
+            y=[prob_at_line],
+            mode="markers",
+            showlegend=False,
+            marker={
+                "size": 13,
+                "color": accent,
+                "symbol": "circle",
+                "line": {"width": 2, "color": get_color("bg_elevated", theme)},
+            },
+            hovertemplate="Nu · sannolikhet: %{y:.0%}<extra></extra>",
+        )
+    )
+
     fig.add_vline(x=0, line_dash="dash", line_color=accent, line_width=1)
 
     fig.update_layout(
         **template,
-        margin={"l": 40, "r": 20, "t": 20, "b": 50},
+        # Extra left margin so "Du är här" can sit in x domain < 0 (outside plot band)
+        margin={"l": 108, "r": 24, "t": 28, "b": 88},
         height=200,
         xaxis_title="Månader från nu",
-        yaxis_title=None,
+        yaxis_title="Sannolikhet",
+        yaxis_tickformat=".0%",
         yaxis_range=[0, 1.05],
-        legend={"x": 0.02, "y": 0.98, "font": {"size": 10}},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.26,
+            "x": 0.5,
+            "xanchor": "center",
+            "font": {"size": 10},
+        },
         showlegend=True,
     )
 
-    # "Du är här" annotation
+    # Label outside plot: tail in negative x domain; arrow head at (0, prob) on curve (Plotly: text at tail)
+    note_bg = get_color("bg_elevated", theme)
+    note_border = get_color("border_subtle", theme)
+    tail_x_domain = -0.17
     fig.add_annotation(
-        x=0,
-        y=0,
+        x=0.0,
+        y=prob_at_line,
+        xref="x",
+        yref="y",
+        ax=tail_x_domain,
+        ay=prob_at_line,
+        axref="x domain",
+        ayref="y",
         text="Du är här",
-        showarrow=False,
-        yshift=-20,
-        font={"size": 10, "color": get_color("text_secondary", theme)},
+        showarrow=True,
+        arrowhead=2,
+        arrowwidth=2,
+        arrowcolor=accent,
+        xanchor="right",
+        font={"size": 10, "color": get_color("text_primary", theme)},
+        bgcolor=hex_to_rgba(note_bg, 0.94),
+        bordercolor=note_border,
+        borderwidth=1,
+        borderpad=5,
     )
 
     return fig
@@ -607,13 +660,30 @@ def _render_step3(theme: str) -> None:
     _render_median_comparison(cox_model, domain, duration, cond_prob, theme)
 
     # --- Survival curve chart ---
+    if "mr_plot_view_nonce" not in st.session_state:
+        st.session_state.mr_plot_view_nonce = 0
+    reset_col, _ = st.columns([1, 4])
+    with reset_col:
+        if st.button(
+            "Återställ visning",
+            key="mr_survival_reset_plot",
+            help="Återställ zoom och axlar till ursprungsläget för kurvan nedan.",
+        ):
+            st.session_state.mr_plot_view_nonce += 1
+            st.rerun()
+
     fig = _render_survival_chart(curve_df, theme, domain, duration)
     fig.update_layout(height=320)
     render_plotly_chart_box(
         fig,
-        caption="Villkorad överlevnad framåt i tid. Jämför med populationsbaserad referens.",
+        caption=(
+            "Villkorad överlevnad framåt i tid. Punkten vid månad 0 visar din nu-position på "
+            "kurvan Din relation. Jämför med populationsbaserad referens."
+        ),
         filename="min_relation",
         theme=theme,
+        axes_reset_in_modebar=True,
+        chart_key=f"mr_survival_plot_{st.session_state.mr_plot_view_nonce}",
     )
 
     # --- Risk factors ---

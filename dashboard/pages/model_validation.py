@@ -45,7 +45,7 @@ def render() -> None:
 
     theme = normalize_theme(st.session_state.get("theme", "light"))
     st.markdown("## Modellvalidering")
-    st.caption("Sant vs skattat, täckningsgrad och sensitivitet över simuleringsfrön.")
+    st.caption("Sant mot skattat, täckningsgrad och sensitivitet över simuleringsfrön.")
 
     try:
         _ = load_all_domains()
@@ -119,7 +119,7 @@ def render() -> None:
         render_alert_card(
             "warning",
             "Inga diagramdata",
-            "Det finns inga giltiga punkter för sant vs skattat-diagrammet.",
+            "Det finns inga giltiga punkter för sant mot skattat-diagrammet.",
         )
     else:
         template = get_plotly_template(theme)
@@ -198,7 +198,7 @@ def render() -> None:
 
         fig.update_layout(
             **template,
-            title="Sant vs skattat log(RK)",
+            title="Sant mot skattat log(RK)",
             xaxis_title="Sant log(RK)",
             yaxis_title="Skattat log(RK)",
             height=420,
@@ -222,7 +222,7 @@ def render() -> None:
 Eftersom vi använder simulerad data med kända "sanna" värden, kan vi kontrollera
 hur väl modellen återfinner dessa värden.
 
-**Sant vs. skattat diagram:**
+**Sant mot skattat diagram:**
 - Varje punkt representerar en faktor: det sanna värdet (x) mot det skattade värdet (y)
 - Punkter nära diagonalen = modellen träffar rätt
 - Felstaplar visar osäkerhetsmarginalen
