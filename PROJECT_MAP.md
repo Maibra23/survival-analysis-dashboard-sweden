@@ -69,6 +69,8 @@ graph TB
 | Arbetsplats | arbetsplats | Simulated |
 | Vanskap | vanskap | Simulated |
 
+**Simulated cohort size:** `DEFAULT_SIM_N = 10_000` per domain in `scripts/simulate_swedish.py` (30,000 individual records across `romantic.csv`, `workplace.csv`, and `friendships.csv`).
+
 ## File Status (Complete)
 
 ### Config Layer
@@ -85,7 +87,7 @@ graph TB
 | File | Status | Lines |
 |------|--------|-------|
 | scripts/scb_api.py | DONE | ~200 |
-| scripts/simulate_swedish.py | DONE | ~850 |
+| scripts/simulate_swedish.py | DONE | ~925 |
 | scripts/loader.py | DONE | ~180 |
 | scripts/features.py | DONE | ~350 |
 

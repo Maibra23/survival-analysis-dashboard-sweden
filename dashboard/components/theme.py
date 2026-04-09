@@ -78,7 +78,15 @@ def apply_theme(theme: str) -> None:
     dark_widget_css = ""
     if theme == "dark":
         dark_widget_css = f"""
-    /* Dark mode: Streamlit config.toml stays light; override main-column widgets */
+    /* ── Dark mode: override Streamlit CSS variables so all native components go dark ── */
+    :root {{
+        --background-color: {bg_primary} !important;
+        --secondary-background-color: {bg_secondary} !important;
+        --text-color: {text_primary} !important;
+        --primary-color: {accent} !important;
+    }}
+
+    /* Text inputs / number inputs */
     section.main [data-testid="stTextInput"] input,
     section.main [data-testid="stNumberInput"] input {{
         color: {text_primary} !important;
@@ -91,12 +99,51 @@ def apply_theme(theme: str) -> None:
         background-color: {bg_elevated} !important;
         border-color: {border_subtle} !important;
     }}
+
+    /* Selectbox / MultiSelect: control row */
     section.main [data-testid="stSelectbox"] div[data-baseweb="select"] > div,
     section.main [data-testid="stMultiSelect"] div[data-baseweb="select"] > div {{
         background-color: {bg_elevated} !important;
         border-color: {border_subtle} !important;
         color: {text_primary} !important;
     }}
+    /* MultiSelect chips/tags */
+    section.main [data-testid="stMultiSelect"] span[data-baseweb="tag"] {{
+        background-color: {bg_tertiary} !important;
+        color: {text_primary} !important;
+    }}
+    section.main [data-testid="stMultiSelect"] span[data-baseweb="tag"] span,
+    section.main [data-testid="stMultiSelect"] span[data-baseweb="tag"] svg {{
+        color: {text_primary} !important;
+        fill: {text_secondary} !important;
+    }}
+
+    /* Dropdown/select popup overlays (portaled to body, outside section.main) */
+    [data-baseweb="popover"] [data-baseweb="menu"],
+    ul[data-testid="stSelectboxVirtualDropdown"],
+    ul[data-testid="stMultiSelectDropdown"] {{
+        background-color: {bg_elevated} !important;
+        border: 1px solid {border_subtle} !important;
+    }}
+    [data-baseweb="popover"] [data-baseweb="menu"] li,
+    ul[data-testid="stSelectboxVirtualDropdown"] li,
+    ul[data-testid="stMultiSelectDropdown"] li {{
+        background-color: {bg_elevated} !important;
+        color: {text_primary} !important;
+    }}
+    [data-baseweb="popover"] [data-baseweb="menu"] li:hover,
+    ul[data-testid="stSelectboxVirtualDropdown"] li:hover,
+    ul[data-testid="stMultiSelectDropdown"] li:hover {{
+        background-color: {bg_tertiary} !important;
+    }}
+    [data-baseweb="popover"] [data-baseweb="menu"] li[aria-selected="true"],
+    ul[data-testid="stSelectboxVirtualDropdown"] li[aria-selected="true"],
+    ul[data-testid="stMultiSelectDropdown"] li[aria-selected="true"] {{
+        background-color: {active_bg} !important;
+        color: {active_text} !important;
+    }}
+
+    /* Widget labels */
     section.main [data-testid="stSelectbox"] label,
     section.main [data-testid="stMultiSelect"] label,
     section.main [data-testid="stTextInput"] label,
@@ -119,6 +166,8 @@ def apply_theme(theme: str) -> None:
     section.main [data-testid="stCheckbox"] label {{
         color: {text_secondary} !important;
     }}
+
+    /* Expander */
     section.main [data-testid="stExpander"] summary,
     section.main [data-testid="stExpander"] summary span {{
         color: {text_primary} !important;
@@ -128,6 +177,13 @@ def apply_theme(theme: str) -> None:
         border: 1px solid {border_subtle} !important;
         border-radius: 8px !important;
     }}
+    section.main [data-testid="stExpander"] [data-testid="stMarkdownContainer"],
+    section.main [data-testid="stExpander"] [data-testid="stVerticalBlock"] {{
+        background-color: transparent !important;
+        color: {text_secondary} !important;
+    }}
+
+    /* Metrics */
     section.main [data-testid="stMetric"] label,
     section.main [data-testid="stMetric"] [data-testid="stMetricLabel"] {{
         color: {text_secondary} !important;
@@ -138,22 +194,132 @@ def apply_theme(theme: str) -> None:
     section.main [data-testid="stMetric"] [data-testid="stMetricDelta"] {{
         color: {text_tertiary} !important;
     }}
+
+    /* Tabs */
+    section.main [data-testid="stTabs"] [data-testid="stHorizontalBlock"] {{
+        background-color: transparent !important;
+    }}
     section.main [data-testid="stTabs"] button {{
         color: {text_secondary} !important;
+        background-color: transparent !important;
     }}
     section.main [data-testid="stTabs"] [aria-selected="true"] {{
         color: {text_primary} !important;
     }}
+    section.main [data-testid="stTabs"] [data-testid="stTabContent"] {{
+        background-color: transparent !important;
+    }}
+
+    /* Container (st.container / st.container(border=True)) */
+    section.main [data-testid="stVerticalBlockBorderWrapper"] {{
+        background-color: {bg_elevated} !important;
+        border-color: {border_subtle} !important;
+    }}
+    section.main [data-testid="stVerticalBlockBorderWrapper"] > div {{
+        background-color: transparent !important;
+    }}
+
+    /* Dataframe: outer wrapper + AG Grid internals */
     section.main [data-testid="stDataFrame"] {{
         background-color: {bg_elevated} !important;
     }}
+    section.main [data-testid="stDataFrame"] .ag-root-wrapper,
+    section.main [data-testid="stDataFrame"] .ag-body-viewport,
+    section.main [data-testid="stDataFrame"] .ag-center-cols-container {{
+        background-color: {bg_elevated} !important;
+        border-color: {border_subtle} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-header,
+    section.main [data-testid="stDataFrame"] .ag-header-row {{
+        background-color: {bg_secondary} !important;
+        border-color: {border_subtle} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-header-cell-text,
+    section.main [data-testid="stDataFrame"] .ag-header-cell-label {{
+        color: {text_secondary} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-row {{
+        background-color: {bg_elevated} !important;
+        border-color: {border_subtle} !important;
+        color: {text_primary} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-row-odd {{
+        background-color: {bg_tertiary} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-row:hover {{
+        background-color: {active_bg} !important;
+    }}
+    section.main [data-testid="stDataFrame"] .ag-cell {{
+        color: {text_primary} !important;
+        border-color: {border_subtle} !important;
+    }}
+
+    /* Buttons */
     section.main .stDownloadButton button,
     section.main [data-testid="baseButton-secondary"] {{
         color: {text_primary} !important;
         background-color: {bg_elevated} !important;
         border-color: {border_subtle} !important;
     }}
+    section.main [data-testid="stBaseButton-primary"] {{
+        color: {bg_primary} !important;
+        background-color: {accent} !important;
+        border-color: {accent} !important;
+    }}
+
+    /* Form */
     section.main [data-testid="stForm"] {{
+        border-color: {border_subtle} !important;
+        background-color: {bg_elevated} !important;
+    }}
+
+    /* st.columns: ensure transparent background so stMain dark bg shows through */
+    section.main [data-testid="column"] {{
+        background-color: transparent !important;
+    }}
+
+    /* Spinner / status widgets */
+    section.main [data-testid="stStatusWidget"],
+    section.main [data-testid="stSpinner"] {{
+        color: {text_secondary} !important;
+    }}
+
+    /* Caption / small text in main */
+    section.main [data-testid="stCaption"] {{
+        color: {text_tertiary} !important;
+    }}
+
+    /* Markdown paragraphs and lists in main content */
+    section.main [data-testid="stMarkdownContainer"] p,
+    section.main [data-testid="stMarkdownContainer"] li,
+    section.main [data-testid="stMarkdownContainer"] ol,
+    section.main [data-testid="stMarkdownContainer"] ul {{
+        color: {text_secondary} !important;
+    }}
+    section.main [data-testid="stMarkdownContainer"] h1,
+    section.main [data-testid="stMarkdownContainer"] h2,
+    section.main [data-testid="stMarkdownContainer"] h3,
+    section.main [data-testid="stMarkdownContainer"] strong {{
+        color: {text_primary} !important;
+    }}
+    section.main [data-testid="stMarkdownContainer"] code {{
+        background-color: {bg_tertiary} !important;
+        color: {text_primary} !important;
+        border: 1px solid {border_subtle} !important;
+    }}
+    section.main [data-testid="stMarkdownContainer"] a {{
+        color: {accent} !important;
+    }}
+
+    /* Slider track and thumb */
+    section.main [data-testid="stSlider"] [data-testid="stTickBarMin"],
+    section.main [data-testid="stSlider"] [data-testid="stTickBarMax"] {{
+        color: {text_tertiary} !important;
+    }}
+
+    /* Checkbox: tick and unchecked state */
+    section.main [data-testid="stCheckbox"] input:not(:checked) + div {{
+        background-color: {bg_elevated} !important;
         border-color: {border_subtle} !important;
     }}
     """

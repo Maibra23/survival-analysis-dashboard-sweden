@@ -111,16 +111,13 @@ SWEDISH_LABELS = {
     "snabbval_caption": "Välj motsvarande sida i menyn till vänster eller använd länkarna nedan.",
     "overview_expander_kpi_md": """
 **N (stickprovsstorlek)**  
-Antal simulerade relationer i domänen som Kaplan–Meier-kurvan bygger på. Just nu: **5 000** för romantiska och arbetsplatsrelationer, **3 000** för vänskap (standard i `scripts/simulate_swedish.py`, funktionen `generate_all_datasets`). Större N ger oftast smalare konfidensintervall och stabilare skattningar, men längre körtid när du regenererar data.
+Antal simulerade relationer i domänen som Kaplan–Meier-kurvan bygger på. Just nu: **10 000** för varje domän (romantiska relationer, arbetsplats, vänskap). Större N ger oftast smalare konfidensintervall och stabilare skattningar, men längre körtid vid regenerering av data.
 
 **Median (mån)**  
 Tid i månader när **50 %** av kohorten upplevt en **händelse** (relation avslutad) enligt KM-kurvan.
 
 **Händelsefrekvens**  
 Andel observationer där `event_observed = 1`, dvs. relationen **avslutats** med en konkret händelse i simuleringen (resten kan vara **censurerade**).
-
-**Ändra stickprovsstorlek**  
-I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...)` — kör sedan `python scripts/simulate_swedish.py` och ladda om appen.
 """,
     "overview_expander_chart_md": """
 **Hur länge håller relationerna?**

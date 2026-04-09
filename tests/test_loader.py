@@ -57,7 +57,7 @@ class TestLoadDataset:
         df = load_dataset("simulated", "all")
         assert isinstance(df, pd.DataFrame)
         # Should have records from all domains
-        assert len(df) >= 10000  # At least 5000+5000+3000 minus any filtering
+        assert len(df) >= 30_000  # 10000+10000+10000 minus any filtering
 
 
 class TestLoadAllDomains:

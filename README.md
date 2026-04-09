@@ -162,7 +162,7 @@ Important limitations:
 
 **Data sources**
 - **SCB (Statistics Sweden):** Aggregate tables via pxweb (marriage/divorce, duration at divorce, education, migration-related series) cached under `data/raw/`. Used for calibration and overlays, not individual records.
-- **Simulated microdata:** `scripts/simulate_swedish.py` generates romantic (n=5,000), workplace (n=5,000), and friendship (n=3,000) rows with competing events and censoring; outputs in `data/simulated/`.
+- **Simulated microdata:** `scripts/simulate_swedish.py` generates romantic, workplace, and friendship cohorts (n=10,000 each) with competing events and censoring; outputs in `data/simulated/`.
 
 **Key assumptions**
 - Hazards and base rates treated as stable over the synthetic observation window (no calendar-time trends in the simulator).
