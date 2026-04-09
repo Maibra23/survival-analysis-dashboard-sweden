@@ -3,10 +3,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
-from config.ui_constants import COVARIATE_LABELS, DOMAIN_CONFIG
-from dashboard.components.layout import render_alert_card, render_plotly_chart_box
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, COVARIATE_LABELS, DOMAIN_CONFIG
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import safe_error
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba, normalize_theme
 
 import numpy as np
 import pandas as pd
@@ -62,27 +70,39 @@ def _safe_quantile_range(s: pd.Series) -> tuple[float, float, float]:
 
 
 def render() -> None:
-    theme = st.session_state.get("theme", "light")
-    st.markdown("## Avancerad Analys")
-    st.caption("Forest plot, PH-diagnostik, AIC-jämförelse och prediktion med kovariater.")
+    theme = normalize_theme(st.session_state.get("theme", "light"))
+    render_page_header(
+        SWEDISH_LABELS["eyebrow_advanced"],
+        SWEDISH_LABELS["nav_advanced"],
+        SWEDISH_LABELS["advanced_lead"],
+    )
 
-    domain = st.selectbox("Välj domän", ["romantisk", "arbetsplats", "vanskap"])
+    domain = st.selectbox(
+        SWEDISH_LABELS["advanced_select_domain"],
+        ["romantisk", "arbetsplats", "vanskap"],
+    )
 
     try:
         _ = _load_all()
         cox_model, cox_df, covariates = _fit_cox(domain)
     except Exception as e:
         safe_error(
-            "Kunde inte anpassa modellen för vald domän.",
+            SWEDISH_LABELS["advanced_error_fit"],
             e,
             context="advanced_explorer.fit_cox",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # -----------------------------
     # Section A: Forest Plot
     # -----------------------------
-    st.subheader("Riskkvotdiagram")
+    render_card_header(
+        SWEDISH_LABELS["advanced_forest_card_title"],
+        SWEDISH_LABELS["advanced_forest_card_sub"],
+        tag=SWEDISH_LABELS["advanced_forest_tag"],
+    )
     try:
         hr_df = compute_hazard_ratios(cox_model)
     except Exception as e:
@@ -91,6 +111,8 @@ def render() -> None:
             e,
             context="advanced_explorer.compute_hazard_ratios",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     if hr_df is None or len(hr_df) == 0:
@@ -135,7 +157,7 @@ def render() -> None:
         )
 
         fig_forest.update_layout(
-            **get_plotly_template(theme),
+            **get_plotly_base_layout(theme),
             title="Riskkvoter (forest plot)",
             height=max(380, 40 * len(labels)),
             margin=dict(l=180, r=30, t=50, b=40),
@@ -159,7 +181,7 @@ def render() -> None:
     # -----------------------------
     # Section B: Schoenfeld Diagnostics
     # -----------------------------
-    st.subheader("Schoenfeld-diagnostik (PH-antagande)")
+    st.subheader(SWEDISH_LABELS["advanced_ph_subheader"])
     try:
         ph = check_and_handle_ph_violation(
             cox_model, cox_df, "duration_months", "event_observed", covariates
@@ -202,7 +224,7 @@ def render() -> None:
         # CSV download
         csv_data = view.to_csv(index=False).encode("utf-8")
         st.download_button(
-            "Ladda ner som CSV",
+            SWEDISH_LABELS["download_csv"],
             csv_data,
             file_name="schoenfeld_diagnostik.csv",
             mime="text/csv",
@@ -218,7 +240,7 @@ def render() -> None:
     # -----------------------------
     # Section C: Model Comparison (AIC)
     # -----------------------------
-    st.subheader("Modelljämförelse (AIC)")
+    st.subheader(SWEDISH_LABELS["advanced_aic_subheader"])
 
     with st.expander("Vad är AIC och varför jämförs modeller?"):
         st.markdown("""
@@ -297,6 +319,11 @@ Prova en annan domän eller kontrollera datavalideringen.
             "Kontrollera Modellvalidering-sidan för att verifiera att underliggande data är korrekt.",
         )
     else:
+        render_card_header(
+            SWEDISH_LABELS["advanced_aic_card_title"],
+            SWEDISH_LABELS["advanced_aic_card_sub"],
+            tag=SWEDISH_LABELS["advanced_aic_tag"],
+        )
         best = aic_df.loc[aic_df["aic"].idxmin(), "modell"] if aic_df["aic"].notna().any() else None
         colors = [
             get_color("accent", theme) if m == best else hex_to_rgba(get_color("text_secondary", theme), 0.55)
@@ -313,10 +340,9 @@ Prova en annan domän eller kontrollera datavalideringen.
             ]
         )
         fig_aic.update_layout(
-            **get_plotly_template(theme),
-            title="Modelljämförelse (AIC)",
+            **get_plotly_base_layout(theme),
             height=400,
-            margin=dict(l=50, r=20, t=50, b=60),
+            margin=dict(l=50, r=20, t=24, b=60),
             yaxis_title="AIC",
             xaxis_title="",
         )
@@ -332,12 +358,11 @@ Prova en annan domän eller kontrollera datavalideringen.
                 "Bästa modell",
                 f"{best} har lägst AIC och passar data bäst.",
             )
-        st.caption("Lägre AIC innebär bättre anpassning. Markerad stapel visar bästa modellen.")
 
     # -----------------------------
     # Section D: Raw Covariate Sliders + predicted curve
     # -----------------------------
-    st.subheader("Prediktion med kovariater")
+    st.subheader(SWEDISH_LABELS["advanced_pred_subheader"])
 
     with st.expander("Hur använder jag prediktionsverktyget?"):
         st.markdown("""
@@ -424,10 +449,13 @@ faktorer påverkar den förväntade relationsvaraktigheten.
             e,
             context="advanced_explorer.predict_survival_curve",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     if pred is None or len(pred) == 0:
         render_alert_card("warning", "Ingen kurva", "Ingen predikterad kurva kunde visas.")
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     pred = pred.replace([np.inf, -np.inf], np.nan).dropna(subset=["time", "survival_probability"])
@@ -462,8 +490,13 @@ faktorer påverkar den förväntade relationsvaraktigheten.
             )
         )
 
+    render_card_header(
+        SWEDISH_LABELS["advanced_pred_card_title"],
+        SWEDISH_LABELS["advanced_pred_card_sub"],
+        tag=SWEDISH_LABELS["advanced_pred_tag"],
+    )
     fig_pred.update_layout(
-        **get_plotly_template(theme),
+        **get_plotly_base_layout(theme),
         title="Predikterad överlevnad",
         height=420,
         margin=dict(l=50, r=20, t=50, b=40),
@@ -560,3 +593,5 @@ faktorer påverkar den förväntade relationsvaraktigheten.
             )
 
     st.caption("Detta är den ovillkorliga överlevnadskurvan från tid noll.")
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

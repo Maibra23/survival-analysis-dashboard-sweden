@@ -10,14 +10,127 @@ import streamlit as st
 
 import html
 
+from config.constants import SWEDISH_LABELS
 from config.ui_constants import (
-    APP_VERSION,
     METHODOLOGY_URL,
     PRODUCT_NAME,
     default_plotly_export_config,
-    get_data_currency_date,
 )
 from dashboard.components.theme import get_color, normalize_theme
+
+
+def render_page_header(
+    eyebrow: str,
+    title: str,
+    subtitle: str,
+    meta: str = "",
+    *,
+    show_eyebrow: bool = True,
+    show_meta: bool = True,
+    show_product: bool = True,
+) -> None:
+    """Hero strip: product name, eyebrow, title, subtitle; optional right meta (period/year)."""
+    t = html.escape(title)
+    product_html = ""
+    if show_product:
+        product_html = f'<p class="page-header-product">{html.escape(PRODUCT_NAME)}</p>'
+    eyebrow_html = ""
+    if show_eyebrow and eyebrow:
+        e = html.escape(eyebrow)
+        eyebrow_html = f'<p class="eyebrow">{e}</p>'
+    sub_html = ""
+    if subtitle:
+        s = html.escape(subtitle)
+        sub_html = f'<p class="page-sub">{s}</p>'
+    meta_block = ""
+    if show_meta and meta:
+        m = html.escape(meta)
+        meta_block = f"""<div class="header-meta">
+          <div class="header-meta-period num">{m}</div>
+        </div>"""
+    st.markdown(
+        f"""
+        <div class="page-header" role="region" aria-label="Sidhuvud">
+          <div class="page-header-left">
+            {product_html}
+            {eyebrow_html}
+            <h1 class="page-title">{t}</h1>
+            {sub_html}
+          </div>
+          {meta_block}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_card_header(title: str, subtitle: str = "", tag: str = "") -> None:
+    """Chart/section card: title, optional subtitle, optional mono tag pill."""
+    tt = html.escape(title)
+    st_out = f'<p class="card-subtitle">{html.escape(subtitle)}</p>' if subtitle else ""
+    tag_out = ""
+    if tag:
+        tag_out = f'<span class="card-tag">{html.escape(tag)}</span>'
+    st.markdown(
+        f"""
+        <div class="card-header">
+          <div>
+            <div class="card-title">{tt}</div>
+            {st_out}
+          </div>
+          {tag_out}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_kpi_card(
+    label: str,
+    value: str,
+    unit: str = "",
+    delta: str = "",
+    delta_direction: str = "flat",
+    variant: str = "primary",
+    tooltip: str = "",
+) -> None:
+    """KPI tile with left accent bar (primary | gold | danger | success)."""
+    vmap = {"primary": "kpi-card--primary", "gold": "kpi-card--gold", "danger": "kpi-card--danger", "success": "kpi-card--success"}
+    vclass = vmap.get(variant, "kpi-card--primary")
+    tip = f' title="{html.escape(tooltip, quote=True)}"' if tooltip else ""
+    dclass = f"delta-{delta_direction}" if delta_direction in ("up", "down", "flat") else "delta-flat"
+    delta_html = ""
+    if delta:
+        delta_html = f'<div class="kpi-delta {dclass}">{html.escape(delta)}</div>'
+    unit_html = f'<span class="kpi-unit">{html.escape(unit)}</span>' if unit else ""
+    st.markdown(
+        f"""
+        <div class="kpi-card {vclass}"{tip}>
+          <div class="kpi-label">{html.escape(label)}</div>
+          <div class="kpi-value-row">
+            <span class="kpi-value">{html.escape(value)}</span>{unit_html}
+          </div>
+          {delta_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_footer_note(source: str, version: str) -> None:
+    """Footer: source line + version badge."""
+    ver = version.strip()
+    if ver and not ver.startswith("v"):
+        ver = f"v{ver}"
+    st.markdown(
+        f"""
+        <div class="footer-note">
+          <span>{html.escape(source)}</span>
+          <code>{html.escape(ver)}</code>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def _root() -> Path:
@@ -25,14 +138,11 @@ def _root() -> Path:
 
 
 def render_brand_header() -> None:
-    """Top bar: product name, SCB line, data date, version, security note."""
+    """Slim top bar: product name only (trust metadata lives in the sidebar)."""
     theme = normalize_theme(st.session_state.get("theme", "light"))
     bg = get_color("bg_secondary", theme)
     border = get_color("border_subtle", theme)
     text = get_color("text_primary", theme)
-    muted = get_color("text_secondary", theme)
-    accent = get_color("accent", theme)
-    data_date = get_data_currency_date(_root())
 
     st.markdown(
         f"""
@@ -40,12 +150,6 @@ def render_brand_header() -> None:
           <div class="brand-header-inner">
             <div class="brand-title-block">
               <span class="brand-product" style="color:{text};">{PRODUCT_NAME}</span>
-              <span class="brand-meta" style="color:{muted};">SCB-kalibrerad analys · v{APP_VERSION}</span>
-            </div>
-            <div class="brand-meta-block" style="color:{muted};">
-              <span>Data uppdaterad: <strong style="color:{accent};">{data_date}</strong></span>
-              <span class="brand-dot" aria-hidden="true">·</span>
-              <span>Säker session (XSRF)</span>
             </div>
           </div>
         </div>
@@ -53,18 +157,17 @@ def render_brand_header() -> None:
         .brand-header {{
           background: {bg};
           border-bottom: 1px solid {border};
-          margin: 0 0 16px 0;
-          padding: 12px 16px 12px 4px;
+          margin: 0 0 12px 0;
+          padding: 10px 16px 10px 4px;
         }}
         @media (max-width: 768px) {{
-          .brand-header {{ padding: 12px 8px; }}
-          .brand-header-inner {{ flex-direction: column; align-items: flex-start !important; gap: 8px; }}
+          .brand-header {{ padding: 10px 8px; }}
         }}
         .brand-header-inner {{
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          justify-content: space-between;
+          justify-content: flex-start;
           gap: 12px;
           max-width: 1400px;
           margin: 0 auto;
@@ -72,7 +175,7 @@ def render_brand_header() -> None:
         .brand-title-block {{
           display: flex;
           flex-direction: column;
-          gap: 2px;
+          gap: 0;
         }}
         .brand-product {{
           font-family: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -80,17 +183,6 @@ def render_brand_header() -> None:
           font-weight: 600;
           letter-spacing: -0.02em;
         }}
-        .brand-meta {{
-          font-size: 12px;
-        }}
-        .brand-meta-block {{
-          font-size: 12px;
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 6px;
-        }}
-        .brand-dot {{ opacity: 0.5; }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -222,30 +314,56 @@ def render_alert_card(
 
 
 def render_empty_state(
-    title: str,
-    description: str,
+    message: str,
+    guidance: str = "",
     *,
     hint: Optional[str] = None,
 ) -> None:
-    """Centered empty state when filters yield no data."""
+    """Centered empty state: message and optional guidance (use `hint` for legacy keyword-only hint)."""
     theme = normalize_theme(st.session_state.get("theme", "light"))
     bg = get_color("bg_secondary", theme)
     border = get_color("border_subtle", theme)
     t1 = get_color("text_primary", theme)
     t2 = get_color("text_secondary", theme)
-    hint_html = f'<p style="font-size:12px;margin:8px 0 0 0;">{hint}</p>' if hint else ""
+    sub = hint if hint is not None else guidance
+    sub_html = (
+        f'<div style="color:{t2};font-size:14px;margin-top:8px;">{html.escape(sub)}</div>' if sub else ""
+    )
+    safe_msg = html.escape(message)
     st.markdown(
         f"""
         <div class="empty-state" style="text-align:center;padding:32px 24px;background:{bg};
              border:1px dashed {border};border-radius:12px;margin:16px 0;">
           <div style="font-size:28px;margin-bottom:8px;opacity:0.7;">📭</div>
-          <div style="font-weight:600;color:{t1};font-size:16px;margin-bottom:6px;">{title}</div>
-          <div style="color:{t2};font-size:14px;">{description}</div>
-          {hint_html}
+          <div style="font-weight:600;color:{t1};font-size:16px;margin-bottom:6px;">{safe_msg}</div>
+          {sub_html}
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_error_card(message: str, technical_detail: str = "") -> None:
+    """Red-tinted error card with optional technical detail in expander."""
+    theme = normalize_theme(st.session_state.get("theme", "light"))
+    bg = get_color("danger_bg", theme)
+    border = get_color("danger_text", theme)
+    text = get_color("text_primary", theme)
+    muted = get_color("text_secondary", theme)
+    safe_msg = html.escape(message)
+    st.markdown(
+        f"""
+        <div class="error-state-card" role="alert" style="background:{bg};border-left:4px solid {border};
+             border-radius:8px;padding:14px 16px;margin:12px 0;color:{text};">
+          <div style="font-weight:600;font-size:14px;margin-bottom:6px;">{safe_msg}</div>
+          <div style="font-size:13px;color:{muted};">{html.escape(SWEDISH_LABELS.get("error_retry_hint", ""))}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if technical_detail:
+        with st.expander(SWEDISH_LABELS["expander_technical_detail"]):
+            st.code(technical_detail)
 
 
 def render_skeleton_chart(area_key: str = "chart_skeleton") -> None:

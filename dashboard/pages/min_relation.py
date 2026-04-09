@@ -18,10 +18,17 @@ import streamlit as st
 
 from typing import Optional
 
-from config.ui_constants import COVARIATE_LABELS, DOMAIN_LABELS, DOMAIN_META
-from dashboard.components.layout import render_plotly_chart_box
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, COVARIATE_LABELS, DOMAIN_LABELS, DOMAIN_META
+from dashboard.components.layout import (
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import escape_html, safe_error, validate_domain
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 
 
 # ---------------------------------------------------------------------------
@@ -59,8 +66,6 @@ def _step_indicator(current: int, theme: str) -> str:
 
 def _render_step1(theme: str) -> None:
     """Render the relationship type selection cards."""
-    st.markdown("## Min Relation")
-    st.caption("Beräkna sannolikheten att din relation varar — stegvis guide.")
     st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
 
     cols = st.columns(3)
@@ -248,15 +253,15 @@ def _render_step2(theme: str) -> None:
     domain_label = DOMAIN_LABELS[domain]
 
     badge_html = _build_badge_html(domain_label)
-    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
-    st.markdown("Svara på frågorna nedan för att få din personliga uppskattning")
+    st.markdown(badge_html, unsafe_allow_html=True)
+    st.caption(SWEDISH_LABELS["mr_step2_caption"])
     st.markdown(_step_indicator(2, theme), unsafe_allow_html=True)
 
     form_data = STEP2_RENDERERS[domain](theme)
 
     col_left, col_right = st.columns([3, 1])
     with col_right:
-        if st.button("Beräkna \u2192", use_container_width=True):
+        if st.button(f"{SWEDISH_LABELS['btn_calculate']} \u2192", use_container_width=True):
             st.session_state.mr_form = form_data
             st.session_state.mr_step = 3
             st.rerun()
@@ -286,7 +291,7 @@ def _render_survival_chart(
     curve_df: pd.DataFrame, theme: str, domain: str, already_survived: float
 ) -> go.Figure:
     """Create the conditional survival curve chart."""
-    template = get_plotly_template(theme)
+    template = get_plotly_base_layout(theme)
     token_by_domain = {
         "romantisk": "romantic",
         "arbetsplats": "workplace",
@@ -370,6 +375,7 @@ def _render_survival_chart(
             "x": 0.5,
             "xanchor": "center",
             "font": {"size": 10},
+            "bgcolor": "rgba(0,0,0,0)",
         },
         showlegend=True,
     )
@@ -597,13 +603,13 @@ def _render_step3(theme: str) -> None:
 
     domain_label = DOMAIN_LABELS[domain]
     badge_html = _build_badge_html(domain_label, subtype)
-    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
+    st.markdown(badge_html, unsafe_allow_html=True)
     st.markdown(_step_indicator(3, theme), unsafe_allow_html=True)
 
     # Horizon selector
     horizon_options = {6: "6 månader", 12: "1 år", 36: "3 år", 60: "5 år", 120: "10 år"}
     horizon = st.radio(
-        "Tidshorisont",
+        SWEDISH_LABELS["mr_horizon"],
         list(horizon_options.keys()),
         format_func=lambda x: horizon_options[x],
         horizontal=True,
@@ -622,10 +628,12 @@ def _render_step3(theme: str) -> None:
         )
     except Exception as e:
         safe_error(
-            "Kunde inte beräkna resultatet just nu. Försök igen om en stund.",
+            SWEDISH_LABELS["mr_error_compute"],
             e,
             context="min_relation._render_step3",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     cond_prob = result["conditional_probability"]
@@ -672,6 +680,11 @@ def _render_step3(theme: str) -> None:
             st.session_state.mr_plot_view_nonce += 1
             st.rerun()
 
+    render_card_header(
+        SWEDISH_LABELS["mr_chart_card_title"],
+        SWEDISH_LABELS["mr_chart_card_sub"],
+        tag=SWEDISH_LABELS["mr_chart_tag"],
+    )
     fig = _render_survival_chart(curve_df, theme, domain, duration)
     fig.update_layout(height=320)
     render_plotly_chart_box(
@@ -723,6 +736,12 @@ def render() -> None:
 
     theme = normalize_theme(st.session_state.get("theme", "light"))
 
+    render_page_header(
+        SWEDISH_LABELS["eyebrow_min_relation"],
+        SWEDISH_LABELS["nav_min_relation"],
+        SWEDISH_LABELS["min_relation_lead"],
+    )
+
     # Initialize wizard state
     if "mr_step" not in st.session_state:
         st.session_state.mr_step = 1
@@ -741,3 +760,5 @@ def render() -> None:
         _render_step2(theme)
     elif step == 3:
         _render_step3(theme)
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

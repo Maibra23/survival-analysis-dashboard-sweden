@@ -5,7 +5,7 @@ TOKENS = {
     "bg_elevated": {"light": "#FFFFFF", "dark": "#1E2530"},
     "text_primary": {"light": "#1B2A4A", "dark": "#E2E8F0"},
     "text_secondary": {"light": "#666666", "dark": "#A0AEC0"},
-    "text_tertiary": {"light": "#AAAAAA", "dark": "#4A5568"},
+    "text_tertiary": {"light": "#AAAAAA", "dark": "#94A3B8"},
     "border": {"light": "#E2E8F0", "dark": "#2D3748"},
     "border_subtle": {"light": "#E2E8F0", "dark": "#2D3748"},
     "border_strong": {"light": "#CBD5E1", "dark": "#4A5568"},
@@ -26,4 +26,13 @@ TOKENS = {
     "active_text": {"light": "#0C447C", "dark": "#90CDF4"},
     "bar_green": {"light": "#C6F6D5", "dark": "#276749"},
     "bar_red": {"light": "#FED7D7", "dark": "#742A2A"},
+    # KRI-aligned design system
+    "gold_accent": {"light": "#C4A35A", "dark": "#E8C56A"},
+    "sidebar_bg": {"light": "#0B1F3F", "dark": "#0B1F3F"},
+    "sidebar_text": {"light": "#FFFFFF", "dark": "#E2E8F0"},
+    "sidebar_text_muted": {"light": "rgba(255,255,255,0.55)", "dark": "rgba(226,232,240,0.55)"},
+    "risk_low": {"light": "#2E7D5B", "dark": "#68D391"},
+    "risk_medium": {"light": "#D4A03C", "dark": "#FBBF24"},
+    "risk_high": {"light": "#B94A48", "dark": "#FC8181"},
+    "bg_app": {"light": "#F7F8FA", "dark": "#0E1117"},
 }

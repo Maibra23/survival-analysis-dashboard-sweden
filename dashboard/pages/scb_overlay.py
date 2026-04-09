@@ -4,9 +4,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
-from dashboard.components.layout import render_alert_card, render_plotly_chart_box
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba, normalize_theme
 
 import numpy as np
 from pathlib import Path as _Path
@@ -43,11 +52,11 @@ def _load_simulated() -> pd.DataFrame:
 
 
 def render() -> None:
-    theme = st.session_state.get("theme", "light")
-    st.markdown("## SCB Aggregatdata")
-    st.caption(
-        "Jämför simulerad data med officiell svensk statistik (SCB). "
-        "God överensstämmelse stärker tillförlitligheten i modellresultat."
+    theme = normalize_theme(st.session_state.get("theme", "light"))
+    render_page_header(
+        SWEDISH_LABELS["eyebrow_scb"],
+        SWEDISH_LABELS["nav_scb_overlay"],
+        SWEDISH_LABELS["scb_page_lead"],
     )
 
     with st.expander("Hur använder jag denna sida?", expanded=False):
@@ -95,10 +104,10 @@ verkligheten korrekt.
 - SCB Statistikdatabasen via pxweb API
         """)
 
-    template = get_plotly_template(theme)
+    base_layout = get_plotly_base_layout(theme)
 
     # --- Visual 13: Education distribution comparison ---
-    st.subheader("Utbildningsfördelning")
+    render_card_header(SWEDISH_LABELS["scb_education_header"], tag="SCB")
     try:
         edu = _load_education()
     except Exception as e:
@@ -113,10 +122,12 @@ verkligheten korrekt.
         sim = _load_simulated()
     except Exception as e:
         safe_error(
-            "Kunde inte ladda simulerad data.",
+            SWEDISH_LABELS["scb_error_simulated"],
             e,
             context="scb_overlay.load_simulated",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     if edu is not None:
@@ -181,14 +192,13 @@ verkligheten korrekt.
                 )
             )
             fig_edu.update_layout(
-                **template,
-                title="Utbildningsfördelning: SCB mot simulering",
+                **base_layout,
                 barmode="group",
                 yaxis_title="Andel",
                 xaxis_title="Utbildningsnivå",
                 height=420,
-                margin=dict(l=50, r=20, t=50, b=50),
-                legend=dict(x=0.02, y=0.98),
+                margin=dict(l=50, r=20, t=24, b=50),
+                legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
             )
             fig_edu.update_yaxes(tickformat=".0%")
             render_plotly_chart_box(
@@ -199,7 +209,7 @@ verkligheten korrekt.
             )
 
     # --- Visual 14: Divorce-by-age heatmap ---
-    st.subheader("Skilsmässor per åldersgrupp och år")
+    render_card_header(SWEDISH_LABELS["scb_divorce_heatmap_header"], tag="SCB")
     try:
         div = _load_divorce_age()
     except Exception as e:
@@ -235,12 +245,11 @@ verkligheten korrekt.
             )
         )
         fig_hm.update_layout(
-            **template,
-            title="Skilsmässor per åldersgrupp och år",
+            **base_layout,
             xaxis_title="År",
             yaxis_title="Åldersgrupp",
             height=480,
-            margin=dict(l=70, r=20, t=50, b=50),
+            margin=dict(l=70, r=20, t=24, b=50),
         )
         render_plotly_chart_box(
             fig_hm,
@@ -250,7 +259,7 @@ verkligheten korrekt.
         )
 
     # --- Additional SCB charts: monthly marriage/divorce ---
-    st.subheader("Giftermål och skilsmässor per månad")
+    render_card_header(SWEDISH_LABELS["scb_monthly_header"], tag="SCB")
     try:
         monthly = _load_monthly()
     except Exception as e:
@@ -291,13 +300,12 @@ verkligheten korrekt.
             )
         )
         fig_m.update_layout(
-            **template,
-            title="Giftermål och skilsmässor per månad (2019–)",
+            **base_layout,
             xaxis_title="Månad",
             yaxis_title="Antal",
             height=420,
-            margin=dict(l=50, r=20, t=50, b=60),
-            legend=dict(x=0.02, y=0.98),
+            margin=dict(l=50, r=20, t=24, b=60),
+            legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
         )
         render_plotly_chart_box(
             fig_m,
@@ -307,7 +315,7 @@ verkligheten korrekt.
         )
 
     # --- Additional SCB charts: marriage duration ---
-    st.subheader("Äktenskapets medelvaraktighet")
+    render_card_header(SWEDISH_LABELS["scb_duration_header"], tag="SCB")
     try:
         dur = _load_duration()
     except Exception as e:
@@ -342,12 +350,11 @@ verkligheten korrekt.
                 )
             )
             fig_d.update_layout(
-                **template,
-                title="Äktenskapets medelvaraktighet per år",
+                **base_layout,
                 xaxis_title="År",
                 yaxis_title="År",
                 height=420,
-                margin=dict(l=50, r=20, t=50, b=50),
+                margin=dict(l=50, r=20, t=24, b=50),
             )
             render_plotly_chart_box(
                 fig_d,
@@ -388,3 +395,9 @@ SCB Statistikdatabasen via pxweb API.
 Om simulerade data visar 25% högskoleutbildade men SCB visar 30%,
 innebär det att simuleringen underskattar denna grupp något.
         """)
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+
+
+if __name__ == "__main__":
+    render()

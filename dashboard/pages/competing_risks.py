@@ -3,10 +3,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
-from config.ui_constants import COVARIATE_LABELS
-from dashboard.components.layout import render_alert_card, render_empty_state, render_plotly_chart_box
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, COVARIATE_LABELS
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_empty_state,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 from scripts.loader import load_all_domains
 from models.survival_models import _prepare_domain_df, get_domain_covariates
 
@@ -225,19 +234,24 @@ def _cause_palette(theme: str) -> list[str]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.markdown("## Konkurrerande risker")
-    st.caption("Kumulativ incidens (Aalen–Johansen) och orsaksspecifika riskkvoter.")
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["eyebrow_competing"],
+        title=SWEDISH_LABELS["nav_competing_risks"],
+        subtitle=SWEDISH_LABELS["competing_lead"],
+    )
 
-    domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
+    domain = st.selectbox(SWEDISH_LABELS["select_domain"], DOMAIN_OPTIONS)
 
     try:
         df = _prepare_competing_risks_df(domain)
     except Exception as e:
         safe_error(
-            "Kunde inte förbereda data för konkurrerande risker.",
+            SWEDISH_LABELS["error_competing_prepare"],
             e,
             context="competing_risks.prepare_data",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # --- Visual 9/Stacked CIF chart ---
@@ -246,20 +260,27 @@ def render() -> None:
             cifs = compute_all_cifs(df, "duration_months", "event_type")
     except Exception as e:
         safe_error(
-            "Kunde inte beräkna kumulativa incidenser.",
+            SWEDISH_LABELS["error_competing_cifs"],
             e,
             context="competing_risks.compute_cifs",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     if not cifs:
         render_empty_state(
-            "Inga orsaker att visa",
-            "Inga konkurrerande orsaker hittades i datan för vald domän.",
+            SWEDISH_LABELS["competing_empty_causes_title"],
+            SWEDISH_LABELS["competing_empty_causes_guidance"],
         )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    template = get_plotly_template(theme)
+    render_card_header(
+        SWEDISH_LABELS["competing_cif_card_title"],
+        SWEDISH_LABELS["competing_cif_card_sub"],
+        SWEDISH_LABELS["competing_cif_tag"],
+    )
     fig = go.Figure()
 
     causes = sorted(list(cifs.keys()), key=str)
@@ -288,56 +309,36 @@ def render() -> None:
         )
 
     fig.update_layout(
-        **template,
-        title="Kumulativ incidens per orsak",
-        xaxis_title="Tid (månader)",
-        yaxis_title="Kumulativ incidens (CIF)",
+        **get_plotly_base_layout(theme),
+        xaxis_title=SWEDISH_LABELS["survival_axis_time"],
+        yaxis_title=SWEDISH_LABELS["competing_axis_cif_y"],
         yaxis_range=[0, 1.05],
         height=480,
-        margin={"l": 50, "r": 20, "t": 50, "b": 50},
-        legend={"x": 0.65, "y": 0.95},
+        margin={"l": 50, "r": 20, "t": 24, "b": 50},
+        legend={"x": 0.65, "y": 0.95, "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
     )
 
     render_plotly_chart_box(
         fig,
-        caption="Stackade ytor visar hur olika avslutsorsaker ackumuleras över tid.",
+        caption=SWEDISH_LABELS["competing_cif_caption"],
         filename="kumulativ_incidens",
         theme=theme,
     )
 
-    with st.expander("Vad är konkurrerande risker?"):
-        st.markdown("""
-**Vad betyder detta?**
-
-Konkurrerande risker uppstår när en relation kan avslutas av flera olika orsaker.
-Till exempel kan ett äktenskap ta slut genom skilsmässa, dödsfall, eller utflyttning.
-
-**Varför är detta viktigt?**
-- Om vi ignorerar andra orsaker överskattar vi risken för varje enskild orsak
-- Denna analys tar hänsyn till att alla orsaker "tävlar" om att avsluta relationen
-- Det ger en mer realistisk bild av verkligheten
-
-**Så tolkar du diagrammet:**
-- Varje färgat område representerar en orsak till avslut
-- Höjden visar sannolikheten att relationen avslutats av just den orsaken
-- Alla områden tillsammans visar total risk för något slags avslut
-
-**Exempel:**
-Om området för "konflikt" är 0.15 vid 5 år betyder det att 15% av alla relationer
-förväntas avslutas på grund av konflikt inom 5 år.
-        """)
+    with st.expander(SWEDISH_LABELS["competing_expander_what_cif"]):
+        st.markdown(SWEDISH_LABELS["competing_expander_cif_md"])
 
     # --- Visual 7: CIF summary table ---
-    st.subheader("Sammanfattning")
+    st.subheader(SWEDISH_LABELS["summary_heading"])
 
     # Time point selector
     time_point = st.slider(
-        "Visa kumulativ incidens vid (månader)",
+        SWEDISH_LABELS["competing_slider_cif_time"],
         min_value=6,
         max_value=240,
         value=60,
         step=6,
-        help="Dra för att se CIF vid olika tidpunkter",
+        help=SWEDISH_LABELS["competing_slider_cif_help"],
         key="cr_time_point",
     )
     time_point_years = time_point / 12
@@ -348,32 +349,34 @@ förväntas avslutas på grund av konflikt inom 5 år.
         cif_val = _cif_at_months(cif_df, float(time_point))
         rows.append(
             {
-                "Orsak": _cause_display_name(cause),
-                f"CIF vid {time_point_years:.1f} år ({time_point} mån)": f"{cif_val:.1%}" if np.isfinite(cif_val) else "—",
+                SWEDISH_LABELS["col_cause"]: _cause_display_name(cause),
+                SWEDISH_LABELS["competing_cif_col_fmt"].format(
+                    y=time_point_years, m=time_point
+                ): f"{cif_val:.1%}" if np.isfinite(cif_val) else "—",
             }
         )
-    st.table(rows)
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
     # CSV download
     csv_data = pd.DataFrame(rows).to_csv(index=False).encode("utf-8")
     st.download_button(
-        "Ladda ner som CSV",
+        SWEDISH_LABELS["download_csv"],
         csv_data,
-        file_name="konkurrerande_risker_cif.csv",
+        file_name=SWEDISH_LABELS["competing_download_cif"],
         mime="text/csv",
     )
 
     # --- Visual 9 explanatory note (exact text requested) ---
     render_alert_card(
         "info",
-        "Om konkurrerande risker",
-        "Till skillnad från en vanlig överlevnadskurva tar denna analys hänsyn till att relationer kan avslutas av flera olika orsaker. Om vi ignorerade konkurrerande orsaker skulle vi överskatta risken för varje enskild orsak.",
+        SWEDISH_LABELS["competing_alert_info_title"],
+        SWEDISH_LABELS["competing_alert_info_body"],
     )
 
     # --- Visual 8: Cause-specific hazard ratios ---
-    st.subheader("Riskfaktorer per orsak")
+    st.subheader(SWEDISH_LABELS["competing_hr_subheader"])
     cause_options = causes
-    selected_cause = st.selectbox("Välj orsak", cause_options)
+    selected_cause = st.selectbox(SWEDISH_LABELS["competing_select_cause"], cause_options)
 
     covariates = get_domain_covariates(domain)
 
@@ -388,19 +391,21 @@ förväntas avslutas på grund av konflikt inom 5 år.
             )
     except Exception as e:
         safe_warning(
-            "Kunde inte anpassa Cox-modell för vald orsak.",
+            SWEDISH_LABELS["warning_cox_cause"],
             e,
             context="competing_risks.fit_cause_specific_cox",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     summary = cox.summary.copy()
     if "exp(coef)" not in summary.columns:
-        render_alert_card(
-            "danger",
-            "Saknad kolumn",
-            "Cox-resultatet saknar kolumn för riskkvot (exp(coef)).",
+        render_error_card(
+            SWEDISH_LABELS["error_load_failed"],
+            SWEDISH_LABELS["error_cox_column"],
         )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     hr_series = summary["exp(coef)"].astype(float)
@@ -425,6 +430,11 @@ förväntas avslutas på grund av konflikt inom 5 år.
     neg_color = get_color("success_text", theme)
     bar_colors = [pos_color if v > 0 else neg_color for v in hr_df["log_hr"].values]
 
+    render_card_header(
+        SWEDISH_LABELS["competing_hr_card_title"],
+        SWEDISH_LABELS["competing_hr_card_sub"],
+        SWEDISH_LABELS["competing_hr_tag"],
+    )
     fig_hr = go.Figure()
     fig_hr.add_trace(
         go.Bar(
@@ -448,50 +458,23 @@ förväntas avslutas på grund av konflikt inom 5 år.
     )
 
     fig_hr.update_layout(
-        **template,
-        title="Orsaksspecifika riskkvoter",
-        xaxis_title="Log(RK) (vänster = skyddande, höger = ökad risk)",
+        **get_plotly_base_layout(theme),
+        xaxis_title=SWEDISH_LABELS["competing_hr_axis_x"],
         yaxis_title="",
         height=max(380, 28 * len(hr_df)),
-        margin={"l": 140, "r": 30, "t": 50, "b": 50},
+        margin={"l": 140, "r": 30, "t": 24, "b": 50},
         showlegend=False,
     )
 
     render_plotly_chart_box(
         fig_hr,
-        caption="Faktorer som ökar eller minskar risken för vald orsak jämfört med övriga orsaker.",
+        caption=SWEDISH_LABELS["competing_hr_caption"],
         filename="orsaksspecifik_hr",
         theme=theme,
     )
 
-    with st.expander("Hur tolkar jag detta diagram?"):
-        st.markdown(
-            """
-**Vad visar diagrammet?**
-
-Varje stapel representerar en riskfaktor för den valda orsaken. Längden visar
-hur mycket faktorn påverkar risken:
-
-| Stapelriktning | Betydelse |
-|----------------|-----------|
-| **Åt höger (röd)** | Ökar risken för denna orsak |
-| **Åt vänster (grön)** | Minskar risken för denna orsak |
-| **Vid noll** | Ingen påverkan |
-
-**Så läser du riskkvoten (RK):**
-
-- **RK = 1,0**: Ingen effekt
-- **RK = 1,5**: 50 % högre risk
-- **RK = 2,0**: Dubbelt så hög risk
-- **RK = 0,5**: Halva risken (skyddande)
-
-**Viktigt att komma ihåg:**
-
-Detta är en *orsaksspecifik* analys. Till skillnad från den vanliga Cox-modellen
-(som mäter risk för *något* avslut) mäter denna modell risken för just den
-valda orsaken medan de andra orsakerna behandlas som censurering.
-            """
-        )
+    with st.expander(SWEDISH_LABELS["competing_expander_what_hr"]):
+        st.markdown(SWEDISH_LABELS["competing_expander_hr_md"])
 
     cause_label = _cause_display_name(selected_cause)
     domain_phrase = DOMAIN_CONTEXT_PHRASE.get(domain, domain)
@@ -525,3 +508,5 @@ valda orsaken medan de andra orsakerna behandlas som censurering.
                 "Exempel",
                 f"För orsaken {cause_label} bland {domain_phrase} ökar {risk_row['label']} (RK = {risk_row['hr']:.2f}) risken mest jämfört med referens, medan {prot_row['label']} (RK = {prot_row['hr']:.2f}) är mest skyddande i denna jämförelse.",
             )
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

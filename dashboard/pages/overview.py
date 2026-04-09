@@ -1,4 +1,3 @@
-import html
 import sys
 from pathlib import Path
 
@@ -8,15 +7,27 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from config.ui_constants import DOMAIN_CONFIG, get_data_currency_date
-from dashboard.components.layout import render_plotly_chart_box
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, DOMAIN_CONFIG
+from dashboard.components.layout import (
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_kpi_card,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import safe_error
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 
 from models.survival_models import _prepare_domain_df, fit_kaplan_meier
 from scripts.loader import load_all_domains
 
-_ROOT = Path(__file__).resolve().parents[2]
+_PAGES = {
+    "min_relation": st.Page("streamlit_pages/pg_min_relation.py", title=SWEDISH_LABELS["nav_min_relation"]),
+    "subgroup": st.Page("streamlit_pages/pg_subgroup_comparison.py", title=SWEDISH_LABELS["nav_subgroup"]),
+    "competing_risks": st.Page("streamlit_pages/pg_competing_risks.py", title=SWEDISH_LABELS["nav_competing_risks"]),
+}
 
 
 @st.cache_data(show_spinner="Laddar data...")
@@ -56,73 +67,79 @@ def _fmt_median_months(x: float) -> str:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    data_date = get_data_currency_date(_ROOT)
 
-    st.markdown("## Översikt")
-    st.caption(
-        f"Analysera hur länge relationer håller i Sverige — gruppstatistik kalibrerad mot SCB. "
-        f"Data uppdaterad: **{data_date}**."
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["overview_eyebrow"],
+        title=SWEDISH_LABELS["overview_title"],
+        subtitle="",
+        meta="",
+        show_eyebrow=True,
+        show_meta=False,
     )
 
     try:
         stats = _fit_km_all_domains()
     except Exception as e:
         safe_error(
-            "Kunde inte ladda översikten just nu.",
+            SWEDISH_LABELS["error_load_failed"],
             e,
             context="overview.render",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    # KPI tiles
-    st.markdown("### Nyckeltal per domän")
-    cols = st.columns(3)
-    for i, domain in enumerate(["romantisk", "arbetsplats", "vanskap"]):
-        d = stats.get(domain, {})
-        label = DOMAIN_CONFIG[domain]["label"]
-        accent = get_color(DOMAIN_CONFIG[domain]["token"], theme)
-        n = d.get("n", 0)
-        median = d.get("median", np.nan)
-        event_rate = d.get("event_rate", np.nan)
-        ev = "—" if (event_rate is None or np.isnan(event_rate)) else f"{event_rate * 100:.1f}%"
-        med = _fmt_median_months(median)
-        safe_label = html.escape(label)
-        with cols[i]:
-            st.markdown(
-                f"""
-                <div class="kpi-tile" style="border-top-color:{accent};" aria-label="Nyckeltal {safe_label}">
-                  <div class="kpi-tile-title">{safe_label}</div>
-                  <div class="kpi-tile-metrics">
-                    <div><div class="kpi-metric-label">Observationer</div>
-                    <div class="kpi-metric-value">{n:,}</div></div>
-                    <div><div class="kpi-metric-label">Median (mån)</div>
-                    <div class="kpi-metric-value">{med}</div></div>
-                    <div><div class="kpi-metric-label">Händelsefrekvens</div>
-                    <div class="kpi-metric-value">{ev}</div></div>
-                  </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+    domains = ["romantisk", "arbetsplats", "vanskap"]
+    medians = [stats[d]["median"] for d in domains]
+    valid_medians = [float(m) for m in medians if m is not None and not (isinstance(m, float) and np.isnan(m))]
+    med_str = _fmt_median_months(float(np.nanmean(valid_medians))) if valid_medians else "—"
 
-    with st.expander("Vad betyder N, median och händelsefrekvens?"):
-        st.markdown("""
-**N (stickprovsstorlek)**  
-Antal simulerade relationer i domänen som Kaplan–Meier-kurvan bygger på. Just nu: **5 000** för romantiska och arbetsplatsrelationer, **3 000** för vänskap (standard i `scripts/simulate_swedish.py`, funktionen `generate_all_datasets`). Större N ger oftast smalare konfidensintervall och stabilare skattningar, men längre körtid när du regenererar data.
+    total_n = len(_load_all())
+    domains_n = len(domains)
+    event_rates = [stats[d]["event_rate"] for d in domains]
+    mean_dissolution_pct = (
+        float(np.nanmean(event_rates) * 100.0) if event_rates else float("nan")
+    )
+    diss_str = "—" if mean_dissolution_pct is None or np.isnan(mean_dissolution_pct) else f"{mean_dissolution_pct:.1f}%"
 
-**Median (mån)**  
-Tid i månader när **50 %** av kohorten upplevt en **händelse** (relation avslutad) enligt KM-kurvan.
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_median_survival"],
+            med_str,
+            unit="mån",
+            variant="primary",
+        )
+    with k2:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_sample_size"],
+            f"{total_n:,}".replace(",", " "),
+            variant="gold",
+        )
+    with k3:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_domains_covered"],
+            str(domains_n),
+            variant="success",
+        )
+    with k4:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_dissolution_rate"],
+            diss_str,
+            variant="danger",
+        )
 
-**Händelsefrekvens**  
-Andel observationer där `event_observed = 1`, dvs. relationen **avslutats** med en konkret händelse i simuleringen (resten kan vara **censurerade**).
+    with st.expander(SWEDISH_LABELS["expander_kpi_help_title"]):
+        st.markdown(SWEDISH_LABELS["overview_expander_kpi_md"])
 
-**Ändra stickprovsstorlek**  
-I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...)` — kör sedan `python scripts/simulate_swedish.py` och ladda om appen.
-        """)
+    render_card_header(
+        SWEDISH_LABELS["overview_chart_title"],
+        SWEDISH_LABELS["overview_chart_subtitle"],
+        SWEDISH_LABELS["overview_chart_tag"],
+    )
 
-    # Hero chart
     fig = go.Figure()
-    for domain in ["romantisk", "arbetsplats", "vanskap"]:
+    for domain in domains:
         kmf = stats[domain]["kmf"]
         sf = kmf.survival_function_
         x = sf.index.values
@@ -140,73 +157,46 @@ I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...
         )
 
     fig.update_layout(
-        **get_plotly_template(theme),
-        title="Överlevnadskurvor (översikt)",
+        **get_plotly_base_layout(theme),
         height=420,
-        margin=dict(l=20, r=20, t=50, b=20),
-        xaxis_title="Månader",
-        yaxis_title="Överlevnad",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
+        margin=dict(l=20, r=20, t=24, b=20),
+        xaxis_title=SWEDISH_LABELS["axis_months"],
+        yaxis_title=SWEDISH_LABELS["axis_survival"],
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
     )
     fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
     render_plotly_chart_box(
         fig,
-        caption="Överlevnad för tre domäner. Gå till Överlevnadskurvor för konfidensband och detaljer.",
+        caption=SWEDISH_LABELS["overview_chart_caption"],
         filename="oversikt_kurvor",
         theme=theme,
     )
 
-    with st.expander("Vad visar diagrammet?"):
-        st.markdown("""
-**Hur länge håller relationerna?**
+    with st.expander(SWEDISH_LABELS["expander_chart_help_title"]):
+        st.markdown(SWEDISH_LABELS["overview_expander_chart_md"])
 
-Kurvorna visar hur stor andel av relationerna som fortfarande pågår vid varje tidpunkt.
+    st.markdown(SWEDISH_LABELS["overview_summary_line"].format(n=total_n))
 
-- **Y-axeln:** Andel som inte avslutats (1,0 = alla pågår).
-- **X-axeln:** Månader sedan start.
-- **Brant nedgång:** Många avslut under perioden.
-- **Plan kurva:** Stabilare relationer över tid.
-        """)
-
-    total_n = len(_load_all())
-    st.markdown(
-        f"Baserat på **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik."
-    )
-
-    # Quick actions
-    st.markdown("### Snabbval")
+    st.markdown(f"### {SWEDISH_LABELS['snabbval_title']}")
+    st.caption(SWEDISH_LABELS["snabbval_caption"])
     q1, q2, q3 = st.columns(3)
     with q1:
-        st.markdown(
-            '<div class="action-card"><h4>Min relation</h4><p>Personlig sannolikhet</p></div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Öppna Min Relation", key="qa_min_rel", use_container_width=True):
-            st.switch_page("streamlit_pages/pg_min_relation.py")
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['nav_min_relation']}**")
+            st.caption(SWEDISH_LABELS["quick_action_min_relation_desc"])
+            st.page_link(_PAGES["min_relation"], label=SWEDISH_LABELS["nav_min_relation"])
     with q2:
-        st.markdown(
-            '<div class="action-card"><h4>Överlevnadskurvor</h4><p>KM med konfidensintervall</p></div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Öppna kurvor", key="qa_curves", use_container_width=True):
-            st.switch_page("streamlit_pages/pg_survival_curves.py")
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['quick_action_compare_groups']}**")
+            st.caption(SWEDISH_LABELS["quick_action_compare_groups_desc"])
+            st.page_link(_PAGES["subgroup"], label=SWEDISH_LABELS["nav_subgroup"])
     with q3:
-        st.markdown(
-            '<div class="action-card"><h4>Undergrupper</h4><p>Jämför grupper</p></div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Öppna undergrupper", key="qa_sub", use_container_width=True):
-            st.switch_page("streamlit_pages/pg_subgroup_comparison.py")
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['quick_action_competing']}**")
+            st.caption(SWEDISH_LABELS["quick_action_competing_desc"])
+            st.page_link(_PAGES["competing_risks"], label=SWEDISH_LABELS["nav_competing_risks"])
 
-    with st.expander("Om projektet", expanded=False):
-        st.markdown("""
-**Vad är detta?**
+    with st.expander(SWEDISH_LABELS["about_project"], expanded=False):
+        st.markdown(SWEDISH_LABELS["about_project_md"])
 
-Verktyg för att utforska mönster i svenska relationer med modeller kalibrerade mot SCB:s data.
-
-**Tre relationstyper:** romantiska, arbetsplats, vänskap.
-
-**Metod:** Kaplan–Meier, Cox m.m. Data är simulerad men kalibrerad mot svenska mönster.
-
-**Viktigt:** Resultat på gruppnivå — inte individuella förutsägelser.
-        """)
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
