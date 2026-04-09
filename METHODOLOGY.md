@@ -15,9 +15,9 @@ Real Swedish statistics are fetched from SCB's pxweb REST API to calibrate and v
 
 Individual-level survival data is generated for three domains using parametric models calibrated to Swedish demographic patterns. The simulation engine produces datasets for:
 
-- Romantic relationships (n=5,000): aktenskap and samboskap sub-types
-- Workplace relationships (n=5,000): public and private sector
-- Friendships (n=3,000): simulated with Weibull decreasing hazard
+- Romantic relationships (n=10,000): aktenskap and samboskap sub-types
+- Workplace relationships (n=10,000): public and private sector
+- Friendships (n=10,000): simulated with Weibull decreasing hazard
 
 ## 2. Assumptions
 

@@ -18,45 +18,17 @@ import streamlit as st
 
 from typing import Optional
 
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, COVARIATE_LABELS, DOMAIN_LABELS, DOMAIN_META
+from dashboard.components.layout import (
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import escape_html, safe_error, validate_domain
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
-
-
-# ---------------------------------------------------------------------------
-# Swedish labels
-# ---------------------------------------------------------------------------
-
-DOMAIN_LABELS = {
-    "romantisk": "Romantisk",
-    "arbetsplats": "Arbetsplats",
-    "vanskap": "Vänskap",
-}
-
-DOMAIN_META = {
-    "romantisk": {"icon": "\u2764", "desc": "Äktenskap eller samboskap"},
-    "arbetsplats": {"icon": "\u2699", "desc": "Anställning och arbetsgivare"},
-    "vanskap": {"icon": "\u2605", "desc": "Vänskapsrelationer över tid"},
-}
-
-COVARIATE_LABELS = {
-    "age_at_marriage": "Ålder vid giftermålet",
-    "education_mismatch": "Liknande utbildning",
-    "has_children": "Har barn",
-    "same_sex_couple": "Samkönat par",
-    "foreign_born_either": "Utlandsfödd (någon)",
-    "region_storstadsomrade": "Storstadsområde",
-    "marriage_order_2plus": "Gift 2+ gånger",
-    "sector_privat": "Privat sektor",
-    "age_at_start": "Ålder vid start",
-    "education_hogskola": "Högskoleutbildad",
-    "company_storforetag": "Storföretag",
-    "foreign_born": "Utlandsfödd",
-    "contract_visstid": "Visstidsanställning",
-    "geographic_annat_lan": "Annat län",
-    "contact_frequency": "Kontaktfrekvens",
-    "origin_foreningsliv": "Föreningsliv",
-    "age_at_formation": "Ålder vid start",
-}
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 
 
 # ---------------------------------------------------------------------------
@@ -94,8 +66,6 @@ def _step_indicator(current: int, theme: str) -> str:
 
 def _render_step1(theme: str) -> None:
     """Render the relationship type selection cards."""
-    st.markdown("## Min Relation")
-    st.markdown("Beräkna sannolikheten att din relation varar")
     st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
 
     cols = st.columns(3)
@@ -126,12 +96,17 @@ def _render_step1(theme: str) -> None:
 # ---------------------------------------------------------------------------
 
 ROMANTISK_SUBTYPES = {"Gifta (äktenskap)": "aktenskap", "Sambor (samboskap)": "samboskap"}
+ROMANTISK_AGE_SLIDER_LABEL = {
+    "aktenskap": "Hur gammal var du när ni gifte er?",
+    "samboskap": "Hur gammal var du när ni började bo tillsammans?",
+}
 REGION_OPTIONS = {"Storstadsområde": 1, "Större stad": 0, "Landsbygd": 0}
 
 
 def _render_step2_romantisk(theme: str) -> None:
     """Render form for romantisk domain."""
     subtype = st.selectbox("Är ni gifta eller sambor?", list(ROMANTISK_SUBTYPES.keys()))
+    subtype_key = ROMANTISK_SUBTYPES[subtype]
     duration_months = st.slider(
         "Hur länge har ni varit tillsammans? (månader)", 0, 360, 60, step=6
     )
@@ -139,13 +114,16 @@ def _render_step2_romantisk(theme: str) -> None:
     months = duration_months % 12
     st.caption(f"{years} år {months} månader")
 
-    age_at_marriage = st.slider("Hur gammal var du när ni gifte er?", 20, 60, 32)
+    age_label = ROMANTISK_AGE_SLIDER_LABEL.get(
+        subtype_key, ROMANTISK_AGE_SLIDER_LABEL["aktenskap"]
+    )
+    age_at_marriage = st.slider(age_label, 20, 60, 32)
     education_match = st.radio("Har ni liknande utbildningsnivå?", ["Ja", "Nej"], horizontal=True)
     children = st.radio("Har ni barn tillsammans?", ["Ja", "Nej"], horizontal=True)
     region = st.selectbox("Bor ni i en storstad?", list(REGION_OPTIONS.keys()))
 
     return {
-        "subtype": ROMANTISK_SUBTYPES[subtype],
+        "subtype": subtype_key,
         "duration_months": duration_months,
         "covariates": {
             "age_at_marriage": float(age_at_marriage),
@@ -275,15 +253,15 @@ def _render_step2(theme: str) -> None:
     domain_label = DOMAIN_LABELS[domain]
 
     badge_html = _build_badge_html(domain_label)
-    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
-    st.markdown("Svara på frågorna nedan för att få din personliga uppskattning")
+    st.markdown(badge_html, unsafe_allow_html=True)
+    st.caption(SWEDISH_LABELS["mr_step2_caption"])
     st.markdown(_step_indicator(2, theme), unsafe_allow_html=True)
 
     form_data = STEP2_RENDERERS[domain](theme)
 
     col_left, col_right = st.columns([3, 1])
     with col_right:
-        if st.button("Beräkna \u2192", use_container_width=True):
+        if st.button(f"{SWEDISH_LABELS['btn_calculate']} \u2192", use_container_width=True):
             st.session_state.mr_form = form_data
             st.session_state.mr_step = 3
             st.rerun()
@@ -313,7 +291,7 @@ def _render_survival_chart(
     curve_df: pd.DataFrame, theme: str, domain: str, already_survived: float
 ) -> go.Figure:
     """Create the conditional survival curve chart."""
-    template = get_plotly_template(theme)
+    template = get_plotly_base_layout(theme)
     token_by_domain = {
         "romantisk": "romantic",
         "arbetsplats": "workplace",
@@ -358,28 +336,74 @@ def _render_survival_chart(
         )
     )
 
-    # "Du ar har" vertical line
+    months_arr = curve_df["months_from_now"].to_numpy(dtype=float)
+    prob_arr = curve_df["probability"].to_numpy(dtype=float)
+    prob_at_line = float(np.interp(0.0, months_arr, prob_arr))
+
+    # User placement on the curve at "nu" (x=0) — same idea as riskfunktion peak markers (hazard_rates.py)
+    fig.add_trace(
+        go.Scatter(
+            x=[0.0],
+            y=[prob_at_line],
+            mode="markers",
+            showlegend=False,
+            marker={
+                "size": 13,
+                "color": accent,
+                "symbol": "circle",
+                "line": {"width": 2, "color": get_color("bg_elevated", theme)},
+            },
+            hovertemplate="Nu · sannolikhet: %{y:.0%}<extra></extra>",
+        )
+    )
+
     fig.add_vline(x=0, line_dash="dash", line_color=accent, line_width=1)
 
     fig.update_layout(
         **template,
-        margin={"l": 40, "r": 20, "t": 20, "b": 50},
+        # Extra left margin so "Du är här" can sit in x domain < 0 (outside plot band)
+        margin={"l": 108, "r": 24, "t": 28, "b": 88},
         height=200,
         xaxis_title="Månader från nu",
-        yaxis_title=None,
+        yaxis_title="Sannolikhet",
+        yaxis_tickformat=".0%",
         yaxis_range=[0, 1.05],
-        legend={"x": 0.02, "y": 0.98, "font": {"size": 10}},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.26,
+            "x": 0.5,
+            "xanchor": "center",
+            "font": {"size": 10},
+            "bgcolor": "rgba(0,0,0,0)",
+        },
         showlegend=True,
     )
 
-    # "Du är här" annotation
+    # Label outside plot: tail in negative x domain; arrow head at (0, prob) on curve (Plotly: text at tail)
+    note_bg = get_color("bg_elevated", theme)
+    note_border = get_color("border_subtle", theme)
+    tail_x_domain = -0.17
     fig.add_annotation(
-        x=0,
-        y=0,
+        x=0.0,
+        y=prob_at_line,
+        xref="x",
+        yref="y",
+        ax=tail_x_domain,
+        ay=prob_at_line,
+        axref="x domain",
+        ayref="y",
         text="Du är här",
-        showarrow=False,
-        yshift=-20,
-        font={"size": 10, "color": get_color("text_secondary", theme)},
+        showarrow=True,
+        arrowhead=2,
+        arrowwidth=2,
+        arrowcolor=accent,
+        xanchor="right",
+        font={"size": 10, "color": get_color("text_primary", theme)},
+        bgcolor=hex_to_rgba(note_bg, 0.94),
+        bordercolor=note_border,
+        borderwidth=1,
+        borderpad=5,
     )
 
     return fig
@@ -579,13 +603,13 @@ def _render_step3(theme: str) -> None:
 
     domain_label = DOMAIN_LABELS[domain]
     badge_html = _build_badge_html(domain_label, subtype)
-    st.markdown(f"## Min Relation {badge_html}", unsafe_allow_html=True)
+    st.markdown(badge_html, unsafe_allow_html=True)
     st.markdown(_step_indicator(3, theme), unsafe_allow_html=True)
 
     # Horizon selector
     horizon_options = {6: "6 månader", 12: "1 år", 36: "3 år", 60: "5 år", 120: "10 år"}
     horizon = st.radio(
-        "Tidshorisont",
+        SWEDISH_LABELS["mr_horizon"],
         list(horizon_options.keys()),
         format_func=lambda x: horizon_options[x],
         horizontal=True,
@@ -604,10 +628,12 @@ def _render_step3(theme: str) -> None:
         )
     except Exception as e:
         safe_error(
-            "Kunde inte beräkna resultatet just nu. Försök igen om en stund.",
+            SWEDISH_LABELS["mr_error_compute"],
             e,
             context="min_relation._render_step3",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     cond_prob = result["conditional_probability"]
@@ -642,22 +668,36 @@ def _render_step3(theme: str) -> None:
     _render_median_comparison(cox_model, domain, duration, cond_prob, theme)
 
     # --- Survival curve chart ---
-    st.markdown('<div class="chart-container">', unsafe_allow_html=True)
-    fig = _render_survival_chart(curve_df, theme, domain, duration)
-    st.plotly_chart(
-        fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "min_relation",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+    if "mr_plot_view_nonce" not in st.session_state:
+        st.session_state.mr_plot_view_nonce = 0
+    reset_col, _ = st.columns([1, 4])
+    with reset_col:
+        if st.button(
+            "Återställ visning",
+            key="mr_survival_reset_plot",
+            help="Återställ zoom och axlar till ursprungsläget för kurvan nedan.",
+        ):
+            st.session_state.mr_plot_view_nonce += 1
+            st.rerun()
+
+    render_card_header(
+        SWEDISH_LABELS["mr_chart_card_title"],
+        SWEDISH_LABELS["mr_chart_card_sub"],
+        tag=SWEDISH_LABELS["mr_chart_tag"],
     )
-    st.markdown("</div>", unsafe_allow_html=True)
+    fig = _render_survival_chart(curve_df, theme, domain, duration)
+    fig.update_layout(height=320)
+    render_plotly_chart_box(
+        fig,
+        caption=(
+            "Villkorad överlevnad framåt i tid. Punkten vid månad 0 visar din nu-position på "
+            "kurvan Din relation. Jämför med populationsbaserad referens."
+        ),
+        filename="min_relation",
+        theme=theme,
+        axes_reset_in_modebar=True,
+        chart_key=f"mr_survival_plot_{st.session_state.mr_plot_view_nonce}",
+    )
 
     # --- Risk factors ---
     _render_risk_bars(hr_df, covariates, theme)
@@ -696,6 +736,12 @@ def render() -> None:
 
     theme = normalize_theme(st.session_state.get("theme", "light"))
 
+    render_page_header(
+        SWEDISH_LABELS["eyebrow_min_relation"],
+        SWEDISH_LABELS["nav_min_relation"],
+        SWEDISH_LABELS["min_relation_lead"],
+    )
+
     # Initialize wizard state
     if "mr_step" not in st.session_state:
         st.session_state.mr_step = 1
@@ -714,3 +760,5 @@ def render() -> None:
         _render_step2(theme)
     elif step == 3:
         _render_step3(theme)
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

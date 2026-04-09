@@ -36,6 +36,9 @@ SCB_MIGRATION_CSV = DATA_RAW_DIR / "scb_migration_marital.csv"
 # Time conversion constant
 DAYS_PER_MONTH: float = 30.44
 
+# Default cohort size per simulated domain (romantic, workplace, friendships)
+DEFAULT_SIM_N: int = 10_000
+
 
 class TrueParameters(TypedDict):
     """Type definition for true parameter storage."""
@@ -254,7 +257,7 @@ def _generate_conditional_covariates_romantic(
     )
 
 
-def simulate_romantic(n: int = 5000, seed: int = 42) -> pd.DataFrame:
+def simulate_romantic(n: int = DEFAULT_SIM_N, seed: int = 42) -> pd.DataFrame:
     """Generate romantic relationship survival data.
 
     Two sub-types:
@@ -532,7 +535,7 @@ def _generate_conditional_covariates_workplace(
     )
 
 
-def simulate_workplace(n: int = 5000, seed: int = 42) -> pd.DataFrame:
+def simulate_workplace(n: int = DEFAULT_SIM_N, seed: int = 42) -> pd.DataFrame:
     """Generate workplace survival data.
 
     Distribution: Exponential with gamma frailty, stratified by sector.
@@ -648,7 +651,7 @@ def simulate_workplace(n: int = 5000, seed: int = 42) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-def simulate_friendships(n: int = 3000, seed: int = 42) -> pd.DataFrame:
+def simulate_friendships(n: int = DEFAULT_SIM_N, seed: int = 42) -> pd.DataFrame:
     """Generate friendship survival data.
 
     Distribution: Weibull(shape=0.8, scale=72 months) — decreasing hazard
@@ -765,9 +768,9 @@ def generate_all_datasets(seed: int = 42) -> dict[str, pd.DataFrame]:
     DATA_SIMULATED_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate datasets
-    df_romantic = simulate_romantic(n=5000, seed=seed)
-    df_workplace = simulate_workplace(n=5000, seed=seed)
-    df_friendships = simulate_friendships(n=3000, seed=seed)
+    df_romantic = simulate_romantic(n=DEFAULT_SIM_N, seed=seed)
+    df_workplace = simulate_workplace(n=DEFAULT_SIM_N, seed=seed)
+    df_friendships = simulate_friendships(n=DEFAULT_SIM_N, seed=seed)
 
     # Save to CSV
     df_romantic.to_csv(DATA_SIMULATED_DIR / "romantic.csv", index=False)

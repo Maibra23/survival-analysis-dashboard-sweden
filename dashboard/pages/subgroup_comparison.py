@@ -1,37 +1,28 @@
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
-from scripts.loader import load_all_domains
-from models.survival_models import _prepare_domain_df, get_domain_covariates
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
 
-from models.survival_models import fit_kaplan_meier_by_group, run_log_rank_test
-
-
-SUBGROUP_VARS = {
-    "romantisk": {
-        "Regiontyp": "region_type",
-        "Samkönat par": "same_sex_couple",
-        "Giftesordning": "marriage_order",
-        "Utrikes född": "foreign_born_either",
-    },
-    "arbetsplats": {
-        "Sektor": "sector",
-        "Företagsstorlek": "company_size",
-        "Anställningsform": "contract_type",
-    },
-    "vanskap": {
-        "Geografisk närhet": "geographic_proximity",
-        "Hur ni blev vänner": "friendship_origin",
-    },
-}
-
+from config.constants import SUBGROUP_VARS, SWEDISH_LABELS
+from config.ui_constants import APP_VERSION
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_empty_state,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
+from dashboard.components.security import safe_error, safe_warning
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
+from models.survival_models import _prepare_domain_df, fit_kaplan_meier_by_group, run_log_rank_test
+from scripts.loader import load_all_domains
 
 DOMAIN_OPTIONS = ["romantisk", "arbetsplats", "vanskap"]
 
@@ -113,14 +104,10 @@ def _median_and_ci_months(kmf) -> tuple[float, float, float]:
     if ci is None or len(ci) == 0:
         return median, float("nan"), float("nan")
 
-    # lifelines returns a DataFrame indexed by time; take first/second column defensively
     times = ci.index.values.astype(float)
     lower = ci.iloc[:, 0].values.astype(float)
     upper = ci.iloc[:, 1].values.astype(float)
 
-    # Median CI approximation:
-    # - lower bound of median time: when the UPPER survival crosses 0.5
-    # - upper bound of median time: when the LOWER survival crosses 0.5
     median_lower = _first_time_at_or_below(upper, times, 0.5)
     median_upper = _first_time_at_or_below(lower, times, 0.5)
     return median, median_lower, median_upper
@@ -128,20 +115,23 @@ def _median_and_ci_months(kmf) -> tuple[float, float, float]:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Undergruppsj​ämförelse")
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["eyebrow_subgroup"],
+        title=SWEDISH_LABELS["nav_subgroup"],
+        subtitle=SWEDISH_LABELS["subgroup_lead"],
+    )
 
-    domain = st.selectbox("Välj domän", DOMAIN_OPTIONS)
-    group_label = st.selectbox("Jämför efter", list(SUBGROUP_VARS[domain].keys()))
+    domain = st.selectbox(SWEDISH_LABELS["select_domain"], DOMAIN_OPTIONS)
+    group_label = st.selectbox(SWEDISH_LABELS["compare_by"], list(SUBGROUP_VARS[domain].keys()))
     group_col = SUBGROUP_VARS[domain][group_label]
 
-    # Time horizon slider
     time_max = st.slider(
-        "Tidshorisont (månader)",
+        SWEDISH_LABELS["time_horizon_months"],
         min_value=12,
         max_value=360,
         value=240,
         step=12,
-        help="Dra för att zooma in på en kortare tidsperiod",
+        help=SWEDISH_LABELS["time_horizon_help"],
         key="subgroup_time_max",
     )
 
@@ -149,19 +139,23 @@ def render() -> None:
         df = _prepare_subgroup_df(domain, group_col)
     except Exception as e:
         safe_error(
-            "Kunde inte förbereda undergrupper.",
+            SWEDISH_LABELS["error_subgroup_prepare"],
             e,
             context="subgroup_comparison.prepare_subgroup_df",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    # Basic edge-case guard: need at least 2 groups
     groups = df[group_col].unique().tolist()
     if len(groups) < 2:
-        st.info("Det finns bara en grupp i vald uppdelning, så ingen jämförelse kan göras.")
+        render_empty_state(
+            SWEDISH_LABELS["empty_few_groups_title"],
+            SWEDISH_LABELS["empty_few_groups_guidance"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    # Fit KM per group
     try:
         with st.spinner("Anpassar överlevnadsmodell..."):
             km_by_group = fit_kaplan_meier_by_group(
@@ -172,18 +166,23 @@ def render() -> None:
             )
     except Exception as e:
         safe_error(
-            "Kunde inte anpassa Kaplan-Meier per grupp.",
+            SWEDISH_LABELS["error_subgroup_km"],
             e,
             context="subgroup_comparison.fit_km_by_group",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    template = get_plotly_template(theme)
+    render_card_header(
+        SWEDISH_LABELS["subgroup_chart_card_title"],
+        SWEDISH_LABELS["subgroup_chart_card_sub"],
+        SWEDISH_LABELS["subgroup_chart_tag"],
+    )
     fig = go.Figure()
     palette = _palette(theme)
     ci_opacity = 0.12 if theme == "dark" else 0.08
 
-    # Keep stable ordering (fit_kaplan_meier_by_group uses unique order)
     group_names = list(km_by_group.keys())
 
     for i, g in enumerate(group_names):
@@ -196,7 +195,6 @@ def render() -> None:
         ci_lower = ci.iloc[:, 0].values
         ci_upper = ci.iloc[:, 1].values
 
-        # CI band
         fig.add_trace(
             go.Scatter(
                 x=list(timeline) + list(timeline[::-1]),
@@ -209,7 +207,6 @@ def render() -> None:
             )
         )
 
-        # KM curve
         fig.add_trace(
             go.Scatter(
                 x=timeline,
@@ -222,32 +219,24 @@ def render() -> None:
         )
 
     fig.update_layout(
-        **template,
-        xaxis_title="Tid (månader)",
-        yaxis_title="Överlevnadssannolikhet",
+        **get_plotly_base_layout(theme),
+        xaxis_title=SWEDISH_LABELS["survival_axis_time"],
+        yaxis_title=SWEDISH_LABELS["survival_axis_prob"],
         yaxis_range=[0, 1.05],
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
-        legend={"x": 0.7, "y": 0.95},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 24, "b": 50},
+        legend={"x": 0.7, "y": 0.95, "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
     )
     fig.update_xaxes(range=[0, time_max])
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "undergrupp_km",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption=SWEDISH_LABELS["subgroup_chart_caption"],
+        filename="undergrupp_km",
+        theme=theme,
     )
 
-    # Summary table: Grupp | N | Median (man) | 95% KI
-    st.subheader("Sammanfattning")
+    st.subheader(SWEDISH_LABELS["summary_heading"])
     table_rows = []
 
     for g in group_names:
@@ -261,25 +250,23 @@ def render() -> None:
 
         table_rows.append(
             {
-                "Grupp": str(g),
-                "N": f"{n:,}",
-                "Median (mån)": f"{median:.0f}" if np.isfinite(median) else "—",
-                "95% KI": ki,
+                SWEDISH_LABELS["col_group"]: str(g),
+                SWEDISH_LABELS["col_n"]: f"{n:,}",
+                SWEDISH_LABELS["col_median_m"]: f"{median:.0f}" if np.isfinite(median) else "—",
+                SWEDISH_LABELS["col_ci95"]: ki,
             }
         )
 
-    st.table(table_rows)
+    st.dataframe(pd.DataFrame(table_rows), use_container_width=True, hide_index=True)
 
-    # CSV download
     csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
     st.download_button(
-        "Ladda ner som CSV",
+        SWEDISH_LABELS["download_csv"],
         csv_data,
-        file_name="undergrupp_jamforelse.csv",
+        file_name=SWEDISH_LABELS["subgroup_download_filename"],
         mime="text/csv",
     )
 
-    # Log-rank test and interpretation
     try:
         with st.spinner("Beräknar log-rank test..."):
             lr = run_log_rank_test(
@@ -291,48 +278,32 @@ def render() -> None:
             p_value = float(lr["p_value"])
     except Exception as e:
         safe_warning(
-            "Kunde inte beräkna log-rank test.",
+            SWEDISH_LABELS["warning_logrank"],
             e,
             context="subgroup_comparison.log_rank",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    st.markdown(f"Log-rank p-värde: {p_value:.4f}")
+    st.markdown(SWEDISH_LABELS["subgroup_logrank_line"].format(p=p_value))
 
-    # Median difference: align with the two groups that run_log_rank_test uses (first two unique values)
     raw_unique = df[group_col].unique().tolist()
     g1 = str(raw_unique[0])
     g2 = str(raw_unique[1])
     m1 = km_by_group.get(g1).median_survival_time_ if g1 in km_by_group else float("nan")
     m2 = km_by_group.get(g2).median_survival_time_ if g2 in km_by_group else float("nan")
     if np.isfinite(m1) and np.isfinite(m2):
-        st.markdown(f"Skillnad i median överlevnad: {abs(m2 - m1):.0f} månader")
+        st.markdown(SWEDISH_LABELS["subgroup_median_diff"].format(v=abs(m2 - m1)))
     else:
-        st.markdown("Skillnad i median överlevnad: —")
+        st.markdown(SWEDISH_LABELS["subgroup_median_diff_na"])
 
     if p_value < 0.05:
-        st.success("Statistiskt signifikant skillnad")
+        render_alert_card("success", SWEDISH_LABELS["alert_sig_title"], SWEDISH_LABELS["alert_sig_ok"])
     else:
-        st.info("Ingen signifikant skillnad påvisad")
+        render_alert_card("info", SWEDISH_LABELS["alert_sig_title"], SWEDISH_LABELS["alert_sig_no"])
 
-    with st.expander("Vad är log-rank-testet?"):
-        st.markdown("""
-**Vad mäter vi?**
+    with st.expander(SWEDISH_LABELS["expander_logrank_title"]):
+        st.markdown(SWEDISH_LABELS["subgroup_expander_logrank_md"])
 
-Log-rank-testet jämför överlevnadskurvor mellan grupper för att avgöra
-om skillnaderna är statistiskt säkerställda eller bara beror på slumpen.
-
-**Så tolkar du p-värdet:**
-- **p < 0.05:** Skillnaden är statistiskt signifikant — det är osannolikt att
-  den beror på slumpen
-- **p >= 0.05:** Vi kan inte säkerställa att det finns en verklig skillnad
-
-**Bra att veta:**
-- Ett lågt p-värde betyder inte automatiskt att skillnaden är stor eller viktig
-- Stora datamängder kan ge signifikanta skillnader som i praktiken är små
-- Titta alltid på kurvorna också, inte bara på p-värdet
-
-**Exempel:**
-Om p = 0.01 för jämförelse mellan storstad och landsbygd betyder det att
-skillnaden i överlevnadskurvor är osannolik att bero på slumpen (endast 1% chans).
-        """)
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

@@ -15,20 +15,20 @@ import plotly.graph_objects as go
 import streamlit as st
 from lifelines import NelsonAalenFitter
 
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, DOMAIN_CONFIG
+from dashboard.components.layout import (
+    render_card_header,
+    render_empty_state,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 from models.survival_models import _prepare_domain_df
 from scripts.loader import load_all_domains
 
-
-# ---------------------------------------------------------------------------
-# Domain display config
-# ---------------------------------------------------------------------------
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
-}
 
 # Piecewise exponential breakpoints and hazard rates from simulation (romantic)
 ROMANTIC_PIECEWISE_BREAKPOINTS = [0, 12, 36, 84, 180, 360]
@@ -64,26 +64,27 @@ def render() -> None:
     """Render the Riskfunktioner page."""
     theme = st.session_state.get("theme", "light")
 
-    st.title("Riskfunktioner")
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["eyebrow_hazard"],
+        title=SWEDISH_LABELS["nav_hazard_rates"],
+        subtitle=SWEDISH_LABELS["hazard_rates_lead"],
+    )
 
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
+        render_error_card(
+            SWEDISH_LABELS["error_load_failed"],
+            SWEDISH_LABELS["error_data_missing_body"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
-
-    # Visual 4: Interpretation caption
-    st.caption(
-        "Riskfunktionen visar den omedelbara risken för upplösning vid varje "
-        "tidpunkt. En hög topp innebär att många relationer avslutas just då. "
-        "En sjunkande kurva innebär att relationen blir stabilare över tid."
-    )
 
     # Domain selector
     domain_options = list(DOMAIN_CONFIG.keys())
     domain_labels = [DOMAIN_CONFIG[d]["label"] for d in domain_options]
     selected_labels = st.multiselect(
-        "Välj domäner",
+        SWEDISH_LABELS["select_domains"],
         domain_labels,
         default=domain_labels,
         key="hz_domains",
@@ -93,11 +94,15 @@ def render() -> None:
     ]
 
     if not selected_domains:
-        st.info("Välj minst en domän.")
+        render_empty_state(
+            SWEDISH_LABELS["empty_no_domain_title"],
+            SWEDISH_LABELS["empty_no_domain_guidance"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # Bandwidth slider
-    bandwidth = st.slider("Bandbredd (kärnutjämning)", 1.0, 20.0, 5.0, key="hz_bw")
+    bandwidth = st.slider(SWEDISH_LABELS["hazard_bandwidth"], 1.0, 20.0, 5.0, key="hz_bw")
 
     # Fit models
     domain_data = {}
@@ -106,7 +111,11 @@ def render() -> None:
         domain_data[domain] = {"naf": naf, "T": T, "E": E}
 
     # --- Build hazard rate chart ---
-    template = get_plotly_template(theme)
+    render_card_header(
+        SWEDISH_LABELS["hazard_chart_card_title"],
+        SWEDISH_LABELS["hazard_chart_card_sub"],
+        SWEDISH_LABELS["hazard_chart_tag"],
+    )
     fig = go.Figure()
 
     for domain in selected_domains:
@@ -124,7 +133,7 @@ def render() -> None:
                 x=times,
                 y=hazard_vals,
                 mode="lines",
-                name=f"{cfg['label']} (slät)",
+                name=f"{cfg['label']}{SWEDISH_LABELS['hazard_trace_smooth_suffix']}",
                 line={"color": color, "width": 2},
                 hovertemplate="Tid: %{x:.0f} mån<br>Risk: %{y:.4f}<extra></extra>",
             )
@@ -145,7 +154,7 @@ def render() -> None:
                     x=pw_x,
                     y=pw_y,
                     mode="lines",
-                    name="Stegfunktion (simulering)",
+                    name=SWEDISH_LABELS["hazard_trace_step"],
                     line={
                         "color": hex_to_rgba(color, 0.4),
                         "width": 1.5,
@@ -166,7 +175,7 @@ def render() -> None:
         fig.add_annotation(
             x=peak_time,
             y=peak_val,
-            text="Vanligaste skilsmässoperioden",
+            text=SWEDISH_LABELS["hazard_ann_divorce_peak"],
             showarrow=True,
             arrowhead=2,
             ax=40,
@@ -189,7 +198,7 @@ def render() -> None:
                 fig.add_annotation(
                     x=peak_time,
                     y=peak_val,
-                    text="Provanställningsperiod",
+                    text=SWEDISH_LABELS["hazard_ann_probation"],
                     showarrow=True,
                     arrowhead=2,
                     ax=-40,
@@ -204,7 +213,7 @@ def render() -> None:
             y=0.98,
             xref="paper",
             yref="paper",
-            text="Stegfunktion = simuleringsmodell, slät kurva = skattad",
+            text=SWEDISH_LABELS["hazard_ann_paper_note"],
             showarrow=False,
             font={"size": 9, "color": get_color("text_tertiary", theme)},
             xanchor="left",
@@ -212,75 +221,22 @@ def render() -> None:
         )
 
     fig.update_layout(
-        **template,
-        xaxis_title="Tid (månader)",
-        yaxis_title="Riskfunktion h(t)",
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
-        legend={"x": 0.65, "y": 0.95},
+        **get_plotly_base_layout(theme),
+        xaxis_title=SWEDISH_LABELS["survival_axis_time"],
+        yaxis_title=SWEDISH_LABELS["hazard_chart_card_title"],
+        height=480,
+        margin={"l": 50, "r": 20, "t": 24, "b": 50},
+        legend={"x": 0.65, "y": 0.95, "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "riskfunktion",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption=SWEDISH_LABELS["hazard_plot_caption"],
+        filename="riskfunktion",
+        theme=theme,
     )
 
-    with st.expander("Hur tolkar jag riskfunktionen?"):
-        st.markdown("""
-**Vad visar riskfunktionen?**
+    with st.expander(SWEDISH_LABELS["hazard_expander_help"]):
+        st.markdown(SWEDISH_LABELS["hazard_expander_help_md"])
 
-Riskfunktionen visar hur stor risken är att en relation avslutas vid varje tidpunkt,
-givet att den har hållit fram till dess.
-
-**Så tolkar du kurvans form:**
-- **Hög topp:** Många relationer avslutas just då (t.ex. provanställningsperiod vid 0-12 månader)
-- **Sjunkande kurva:** Relationer som överlever blir mer stabila över tid
-- **Platt kurva:** Konstant risk oavsett hur länge relationen varat
-- **Stigande kurva:** Ökad risk över tid (ovanligt för relationer)
-
-**Praktiska tolkningsexempel:**
-
-| Tid | Risk (h) | Tolkning |
-|-----|----------|----------|
-| 6 mån | 0.012 | Hög risk — 1.2% av pågående relationer avslutas per månad |
-| 24 mån | 0.005 | Lägre risk — 0.5% avslutas per månad |
-| 120 mån | 0.002 | Stabil — endast 0.2% avslutas per månad |
-
-**Kritiska perioder per domän:**
-
-- **Romantiska relationer:**
-  - År 3-5: "Seven-year itch" — den klassiska skilsmässoperioden
-  - År 0-2: Anpassningsperioden med förhöjd risk
-
-- **Arbetsplatsrelationer:**
-  - Månad 0-6: Provanställning — högsta risken
-  - Månad 6-12: Fortfarande instabil period
-  - Efter 24 mån: Betydligt stabilare
-
-- **Vänskapsrelationer:**
-  - Första året: Avgörande om kontakten upprätthålls
-  - Geografiska förändringar skapar riskspikar
-
-**Stegfunktionen (för romantisk):**
-Den streckade linjen visar den förenklade modell som används i simuleringen.
-Den släta kurvan visar den verkliga skattningen från data. Om de matchar väl
-har simuleringen fångat verkliga mönster.
-
-**Skillnad mot överlevnadskurvan:**
-- Överlevnadskurvan visar *andelen* relationer som fortfarande pågår
-- Riskfunktionen visar *hastigheten* på avslutningar vid varje tidpunkt
-
-**Bandbreddskontrollen:**
-Flytta reglaget för att se mer eller mindre utjämnad kurva:
-- Lägre bandbredd = mer detaljerad men brusigare kurva
-- Högre bandbredd = jämnare men kan missa lokala toppar
-        """)
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

@@ -14,7 +14,18 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, DOMAIN_CONFIG
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_empty_state,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 from models.survival_models import (
     _prepare_domain_df,
     check_and_handle_ph_violation,
@@ -23,17 +34,6 @@ from models.survival_models import (
     get_domain_covariates,
 )
 from scripts.loader import load_all_domains
-
-
-# ---------------------------------------------------------------------------
-# Domain display config
-# ---------------------------------------------------------------------------
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
-}
 
 
 # ---------------------------------------------------------------------------
@@ -66,19 +66,27 @@ def render() -> None:
     """Render the Överlevnadskurvor page."""
     theme = st.session_state.get("theme", "light")
 
-    st.title("Överlevnadskurvor")
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["eyebrow_survival_curves"],
+        title=SWEDISH_LABELS["nav_survival_curves"],
+        subtitle=SWEDISH_LABELS["survival_curves_lead"],
+    )
 
     try:
         _ = _load_data()
     except (FileNotFoundError, ValueError):
-        st.error("Simulerad data saknas. Kör först: python scripts/simulate_swedish.py")
+        render_error_card(
+            SWEDISH_LABELS["error_load_failed"],
+            SWEDISH_LABELS["error_data_missing_body"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # Domain selector
     domain_options = list(DOMAIN_CONFIG.keys())
     domain_labels = [DOMAIN_CONFIG[d]["label"] for d in domain_options]
     selected_labels = st.multiselect(
-        "Välj domäner",
+        SWEDISH_LABELS["select_domains"],
         domain_labels,
         default=domain_labels,
         key="sv_domains",
@@ -88,17 +96,21 @@ def render() -> None:
     ]
 
     if not selected_domains:
-        st.info("Välj minst en domän ovan.")
+        render_empty_state(
+            SWEDISH_LABELS["empty_no_domain_title"],
+            SWEDISH_LABELS["empty_no_domain_guidance"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # Time horizon slider
     time_max = st.slider(
-        "Tidshorisont (månader)",
+        SWEDISH_LABELS["time_horizon_months"],
         min_value=12,
         max_value=360,
         value=240,
         step=12,
-        help="Dra för att zooma in på en kortare tidsperiod",
+        help=SWEDISH_LABELS["time_horizon_help"],
         key="sv_time_max",
     )
 
@@ -117,7 +129,11 @@ def render() -> None:
         }
 
     # --- Build Plotly figure ---
-    template = get_plotly_template(theme)
+    render_card_header(
+        SWEDISH_LABELS["survival_chart_card_title"],
+        SWEDISH_LABELS["survival_chart_card_sub"],
+        SWEDISH_LABELS["survival_chart_tag"],
+    )
     fig = go.Figure()
     ci_opacity = 0.12 if theme == "dark" else 0.08
 
@@ -182,7 +198,7 @@ def render() -> None:
             fig.add_annotation(
                 x=median,
                 y=0.5,
-                text=f"Median: {median:.0f} mån",
+                text=SWEDISH_LABELS["survival_median_fmt"].format(m=median),
                 showarrow=True,
                 arrowhead=0,
                 ax=0,
@@ -196,32 +212,25 @@ def render() -> None:
             )
 
     fig.update_layout(
-        **template,
-        xaxis_title="Tid (månader)",
-        yaxis_title="Överlevnadssannolikhet",
+        **get_plotly_base_layout(theme),
+        xaxis_title=SWEDISH_LABELS["survival_axis_time"],
+        yaxis_title=SWEDISH_LABELS["survival_axis_prob"],
         yaxis_range=[0, 1.05],
-        height=450,
-        margin={"l": 50, "r": 20, "t": 30, "b": 50},
-        legend={"x": 0.7, "y": 0.95},
+        height=480,
+        margin={"l": 50, "r": 20, "t": 24, "b": 50},
+        legend={"x": 0.7, "y": 0.95, "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
     )
     fig.update_xaxes(range=[0, time_max])
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "overlevnadskurva",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption=SWEDISH_LABELS["survival_chart_caption"],
+        filename="overlevnadskurva",
+        theme=theme,
     )
 
     # --- Visual 2: Summary table with N and D ---
-    st.subheader("Sammanfattning")
+    st.subheader(SWEDISH_LABELS["summary_heading"])
 
     table_rows = []
     for domain in selected_domains:
@@ -236,48 +245,30 @@ def render() -> None:
         event_rate = d / n if n > 0 else 0
 
         table_rows.append({
-            "Domän": cfg["label"],
-            "N": f"{n:,}",
-            "Händelser (D)": f"{d:,}",
-            "Median (mån)": f"{median:.0f}" if np.isfinite(median) else "—",
-            "1 år (%)": f"{sf_12:.0%}" if not np.isnan(sf_12) else "—",
-            "5 år (%)": f"{sf_60:.0%}" if not np.isnan(sf_60) else "—",
-            "Händelserat (%)": f"{event_rate:.0%}",
+            SWEDISH_LABELS["col_domain"]: cfg["label"],
+            SWEDISH_LABELS["col_n"]: f"{n:,}",
+            SWEDISH_LABELS["col_events_d"]: f"{d:,}",
+            SWEDISH_LABELS["col_median_m"]: f"{median:.0f}" if np.isfinite(median) else "—",
+            SWEDISH_LABELS["col_1y"]: f"{sf_12:.0%}" if not np.isnan(sf_12) else "—",
+            SWEDISH_LABELS["col_5y"]: f"{sf_60:.0%}" if not np.isnan(sf_60) else "—",
+            SWEDISH_LABELS["col_event_rate"]: f"{event_rate:.0%}",
         })
 
-    st.table(table_rows)
+    df_sum = pd.DataFrame(table_rows)
+    st.dataframe(df_sum, use_container_width=True, hide_index=True)
 
     # CSV download
     csv_data = pd.DataFrame(table_rows).to_csv(index=False).encode("utf-8")
     st.download_button(
-        "Ladda ner som CSV",
+        SWEDISH_LABELS["download_csv"],
         csv_data,
-        file_name="overlevnadskurvor_sammanfattning.csv",
+        file_name=SWEDISH_LABELS["survival_download_filename"],
         mime="text/csv",
     )
 
     # --- PH diagnostics ---
-    with st.expander("Diagnostik"):
-        st.markdown("""
-**Vad är PH-diagnostik (Proportional Hazards)?**
-
-Cox-modellen antar att effekten av varje riskfaktor är konstant över tid.
-Till exempel: om "har barn" minskar skilsmässorisken med 20%, antar modellen
-att denna minskning gäller lika mycket efter 1 år som efter 10 år.
-
-**Så tolkar du tabellen:**
-- **p-värde < 0.05** = Antagandet kan vara brutet (varning visas)
-- **p-värde ≥ 0.05** = Antagandet verkar hålla
-
-**Vad betyder det om antagandet är brutet?**
-Det betyder att faktorns effekt förändras över tid. Till exempel kanske
-barn har störst skyddande effekt under de första åren, men mindre effekt senare.
-
-**Exempel:**
-Om "Ålder vid giftermål" visar p-värde 0.02 och "Brutet? Ja", betyder det att
-åldereffekten varierar över äktenskapets längd — kanske har ålder större betydelse
-tidigt i äktenskapet än senare.
-        """)
+    with st.expander(SWEDISH_LABELS["survival_expander_diag"]):
+        st.markdown(SWEDISH_LABELS["survival_expander_diag_md"])
 
         for domain in selected_domains:
             cfg = DOMAIN_CONFIG[domain]
@@ -293,54 +284,29 @@ tidigt i äktenskapet än senare.
             if ph["any_violation"]:
                 violated = ph["ph_test_results"]
                 violated_covs = violated[violated["violated"]]["covariate"].tolist()
-                st.warning(
-                    f"Obs: Proportional hazards-antagandet är brutet för "
-                    f"{', '.join(violated_covs)}."
+                render_alert_card(
+                    "warning",
+                    SWEDISH_LABELS["ph_assumption"],
+                    SWEDISH_LABELS["ph_broken_body"].format(covs=", ".join(violated_covs)),
                 )
             else:
-                st.success("PH-antagandet uppfyllt för alla kovariater.")
+                render_alert_card(
+                    "success",
+                    SWEDISH_LABELS["ph_assumption"],
+                    SWEDISH_LABELS["ph_ok_body"],
+                )
 
             ph_view = ph["ph_test_results"][["covariate", "p_value", "violated"]].rename(
                 columns={
-                    "covariate": "Kovariat",
-                    "p_value": "p-värde",
-                    "violated": "Brutet?",
+                    "covariate": SWEDISH_LABELS["col_covariate"],
+                    "p_value": SWEDISH_LABELS["col_p_value"],
+                    "violated": SWEDISH_LABELS["col_broken"],
                 }
             )
             st.dataframe(ph_view, use_container_width=True, hide_index=True)
 
     # --- Visual 3: Explanation expander ---
-    with st.expander("Vad visar detta?"):
-        st.markdown(
-            """**Överlevnadskurvan** visar hur stor andel av relationerna som fortfarande
-pågår vid varje tidpunkt.
+    with st.expander(SWEDISH_LABELS["survival_expander_what"]):
+        st.markdown(SWEDISH_LABELS["survival_expander_what_md"])
 
-- **När kurvan sjunker snabbt:** Många relationer avslutas under den perioden.
-- **När kurvan planar ut:** Relationerna som finns kvar blir mer stabila.
-- **Det skuggade området:** Visar osäkerhetsmarginalen i beräkningen. Tänk på det som
-  "vi är ganska säkra på att det verkliga värdet ligger någonstans inom detta område."
-- **Bredare band = större osäkerhet:** Ju bredare bandet är, desto mindre säkra är vi
-  på den exakta sannolikheten.
-
----
-
-**Praktiska tolkningsexempel:**
-
-| Observation | Tolkning |
-|-------------|----------|
-| Kurvan vid 0.85 efter 24 mån | 85% av relationerna pågår efter 2 år |
-| Brant fall 0-12 månader | Kritisk period — många relationer avslutas tidigt |
-| Median = 72 månader | Hälften av relationerna varar minst 6 år |
-| Platt kurva efter 120 mån | Relationer som varat 10 år är mycket stabila |
-
-**Jämförelse mellan domäner:**
-- *Romantiska relationer* har ofta högre överlevnad långsiktigt (färre avslutas)
-- *Arbetsplatsrelationer* visar ofta brant fall tidigt (provanställning, korttidskontrakt)
-- *Vänskapsrelationer* varierar kraftigt beroende på definition och mätmetod
-
-**Exempel på användning:**
-> "Om jag vill veta chansen att mitt äktenskap håller i 5 år, tittar jag på
-> den romantiska kurvan vid 60 månader. Om värdet är 0.75 betyder det att
-> 75% av liknande äktenskap fortfarande pågår efter 5 år."
-"""
-        )
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

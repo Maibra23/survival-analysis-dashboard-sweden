@@ -287,7 +287,7 @@ Add one covariate:
 Add this to config/true_parameters.json under "arbetsplats":
   "contract_visstid": 0.50
 
-FUNCTION 1: simulate_romantic(n=5000, seed=42) -> pd.DataFrame
+FUNCTION 1: simulate_romantic(n=10_000, seed=42) -> pd.DataFrame
 
 Generate a dataset with TWO sub-types: aktenskap (70% of n) and samboskap (30% of n).
 
@@ -338,7 +338,7 @@ Output columns: subject_id, relationship_type (romantisk_aktenskap or romantisk_
   age_at_marriage, education_level, income_ratio, has_children,
   same_sex_couple, foreign_born_either, region_type, marriage_order
 
-FUNCTION 2: simulate_workplace(n=5000, seed=42) -> pd.DataFrame
+FUNCTION 2: simulate_workplace(n=10_000, seed=42) -> pd.DataFrame
 
 Distribution: Exponential with gamma frailty, stratified by sector.
   Public sector (offentlig): lambda = 0.0104 (median ~8 years = 96 months)
@@ -376,7 +376,7 @@ Output columns: subject_id, relationship_type (arbetsplats), start_date, end_dat
   education_level, age_at_start, company_size, municipality_type, foreign_born,
   contract_type
 
-FUNCTION 3: simulate_friendships(n=3000, seed=42) -> pd.DataFrame
+FUNCTION 3: simulate_friendships(n=10_000, seed=42) -> pd.DataFrame
 
 Distribution: Weibull(shape=0.8, scale=72 months) — decreasing hazard
 
@@ -436,9 +436,10 @@ Implement run_sensitivity(seeds=[42, 123, 456, 789, 2026]):
 
 UTILITY:
 generate_all_datasets(seed=42) -> dict:
-  Calls simulate_romantic(n=5000, seed=seed),
-        simulate_workplace(n=5000, seed=seed),
-        simulate_friendships(n=3000, seed=seed)
+  (Implementation: `DEFAULT_SIM_N = 10_000` in `simulate_swedish.py` — same value for all domains.)
+  Calls simulate_romantic(n=10_000, seed=seed),
+        simulate_workplace(n=10_000, seed=seed),
+        simulate_friendships(n=10_000, seed=seed)
   Saves to data/simulated/romantic.csv, workplace.csv, friendships.csv
   Returns {"romantisk": df_romantic, "arbetsplats": df_workplace, "vanskap": df_friendships}
 

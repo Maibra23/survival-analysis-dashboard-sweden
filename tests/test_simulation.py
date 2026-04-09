@@ -57,7 +57,7 @@ class TestRomanticData:
 
     def test_record_count(self, romantic_df):
         """Test that record count is as expected."""
-        assert len(romantic_df) == 5000
+        assert len(romantic_df) == 10_000
 
     def test_duration_positive(self, romantic_df):
         """Test that durations are positive."""
@@ -93,7 +93,7 @@ class TestWorkplaceData:
 
     def test_record_count(self, workplace_df):
         """Test that record count is as expected."""
-        assert len(workplace_df) == 5000
+        assert len(workplace_df) == 10_000
 
     def test_sector_values(self, workplace_df):
         """Test that sector has valid values."""
@@ -123,7 +123,7 @@ class TestFriendshipsData:
 
     def test_record_count(self, friendships_df):
         """Test that record count is as expected."""
-        assert len(friendships_df) == 3000
+        assert len(friendships_df) == 10_000
 
 
 class TestSensitivitySummary:

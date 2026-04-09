@@ -1,21 +1,32 @@
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-from dashboard.components.security import safe_error
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
 
 import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
 
-from scripts.loader import load_all_domains
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION, DOMAIN_CONFIG
+from dashboard.components.layout import (
+    render_card_header,
+    render_error_card,
+    render_footer_note,
+    render_kpi_card,
+    render_page_header,
+    render_plotly_chart_box,
+)
+from dashboard.components.security import safe_error
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
+
 from models.survival_models import _prepare_domain_df, fit_kaplan_meier
+from scripts.loader import load_all_domains
 
-
-DOMAIN_CONFIG = {
-    "romantisk": {"label": "Romantisk", "token": "romantic"},
-    "arbetsplats": {"label": "Arbetsplats", "token": "workplace"},
-    "vanskap": {"label": "Vänskap", "token": "friendship"},
+_PAGES = {
+    "min_relation": st.Page("streamlit_pages/pg_min_relation.py", title=SWEDISH_LABELS["nav_min_relation"]),
+    "subgroup": st.Page("streamlit_pages/pg_subgroup_comparison.py", title=SWEDISH_LABELS["nav_subgroup"]),
+    "competing_risks": st.Page("streamlit_pages/pg_competing_risks.py", title=SWEDISH_LABELS["nav_competing_risks"]),
 }
 
 
@@ -56,100 +67,79 @@ def _fmt_median_months(x: float) -> str:
 
 def render() -> None:
     theme = st.session_state.get("theme", "light")
-    st.title("Översikt")
 
-    # Project introduction
-    st.markdown("""
-    Välkommen till **Svensk Relationsanalys** — en interaktiv dashboard som analyserar
-    hur länge olika typer av relationer håller i Sverige med hjälp av överlevnadsanalys.
-    """)
-
-    with st.expander("📖 Om projektet och hur det hjälper dig", expanded=False):
-        st.markdown("""
-**Vad är detta?**
-
-Detta är ett verktyg för att utforska mönster i svenska relationer baserat på
-statistiska modeller kalibrerade mot SCB:s (Statistiska centralbyråns) officiella data.
-
-**Tre relationstyper analyseras:**
-- **Romantiska relationer** — Äktenskap och samboskap
-- **Arbetsplatsrelationer** — Anställningsförhållanden
-- **Vänskapsrelationer** — Sociala band utanför familj och arbete
-
-**Vad kan du göra här?**
-
-| Sida | Beskrivning |
-|------|-------------|
-| **Min Relation** | Beräkna överlevnadssannolikhet för din specifika situation |
-| **Överlevnadskurvor** | Se hur relationerna förändras över tid |
-| **Riskfunktioner** | Identifiera kritiska perioder med hög risk |
-| **Konkurrerande risker** | Analysera olika orsaker till relationsavslut |
-| **Modellvalidering** | Kontrollera modellens tillförlitlighet |
-| **SCB Aggregatdata** | Jämför med officiell svensk statistik |
-| **Avancerad Analys** | Fördjupad analys med egna parametrar |
-
-**Exempel på användning:**
-- *"Hur påverkar barn sannolikheten att ett äktenskap håller?"*
-- *"Vilken period är mest kritisk för nyanställda?"*
-- *"Hur skiljer sig skilsmässorisken mellan storstäder och landsbygd?"*
-
-**Metodologi:**
-Dashboarden använder etablerade statistiska metoder (Kaplan-Meier, Cox-regression)
-som är standard inom epidemiologi och demografi. Data är simulerad men kalibrerad
-mot verkliga svenska mönster från SCB.
-
-**Viktigt att veta:**
-- Resultaten visar statistiska mönster på gruppnivå, inte individuella förutsägelser
-- Modellerna är förenklade representationer av verkligheten
-- Använd insikterna som ett komplement till, inte ersättning för, eget omdöme
-        """)
+    render_page_header(
+        eyebrow=SWEDISH_LABELS["overview_eyebrow"],
+        title=SWEDISH_LABELS["overview_title"],
+        subtitle="",
+        meta="",
+        show_eyebrow=True,
+        show_meta=False,
+    )
 
     try:
         stats = _fit_km_all_domains()
     except Exception as e:
         safe_error(
-            "Kunde inte ladda översikten just nu.",
+            SWEDISH_LABELS["error_load_failed"],
             e,
             context="overview.render",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
-    # Metric cards
-    cols = st.columns(3)
-    for i, domain in enumerate(["romantisk", "arbetsplats", "vanskap"]):
-        d = stats.get(domain, {})
-        label = DOMAIN_CONFIG[domain]["label"]
-        n = d.get("n", 0)
-        median = d.get("median", np.nan)
-        event_rate = d.get("event_rate", np.nan)
+    domains = ["romantisk", "arbetsplats", "vanskap"]
+    medians = [stats[d]["median"] for d in domains]
+    valid_medians = [float(m) for m in medians if m is not None and not (isinstance(m, float) and np.isnan(m))]
+    med_str = _fmt_median_months(float(np.nanmean(valid_medians))) if valid_medians else "—"
 
-        with cols[i]:
-            st.markdown(f"### {label}")
-            st.metric("N", f"{n:,}")
-            st.metric("Median (mån)", _fmt_median_months(median))
-            st.metric(
-                "Eventfrekvens",
-                "—" if (event_rate is None or np.isnan(event_rate)) else f"{event_rate*100:.1f}%",
-            )
+    total_n = len(_load_all())
+    domains_n = len(domains)
+    event_rates = [stats[d]["event_rate"] for d in domains]
+    mean_dissolution_pct = (
+        float(np.nanmean(event_rates) * 100.0) if event_rates else float("nan")
+    )
+    diss_str = "—" if mean_dissolution_pct is None or np.isnan(mean_dissolution_pct) else f"{mean_dissolution_pct:.1f}%"
 
-    with st.expander("Vad betyder N, median och eventfrekvens?"):
-        st.markdown("""
-**N (stickprovsstorlek)**  
-Antal simulerade relationer i domänen som Kaplan–Meier-kurvan bygger på. Just nu: **5 000** för romantiska och arbetsplatsrelationer, **3 000** för vänskap (standard i `scripts/simulate_swedish.py`, funktionen `generate_all_datasets`). Större N ger oftast smalare konfidensintervall och stabilare skattningar, men längre körtid när du regenererar data.
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_median_survival"],
+            med_str,
+            unit="mån",
+            variant="primary",
+        )
+    with k2:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_sample_size"],
+            f"{total_n:,}".replace(",", " "),
+            variant="gold",
+        )
+    with k3:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_domains_covered"],
+            str(domains_n),
+            variant="success",
+        )
+    with k4:
+        render_kpi_card(
+            SWEDISH_LABELS["kpi_dissolution_rate"],
+            diss_str,
+            variant="danger",
+        )
 
-**Median (mån)**  
-Tid i månader när **50 %** av kohorten upplevt en **händelse** (relation avslutad) enligt KM-kurvan. Exempel: median **138,9 mån** betyder ungefär att hälften av relationerna avslutats inom ca **11,6 år**; hälften varat längre eller censurerats senare (beroende på hur stor andel som är censurerade).
+    with st.expander(SWEDISH_LABELS["expander_kpi_help_title"]):
+        st.markdown(SWEDISH_LABELS["overview_expander_kpi_md"])
 
-**Eventfrekvens**  
-Andel observationer där `event_observed = 1`, dvs. relationen **avslutats** med en konkret händelse i simuleringen (resten kan vara **censurerade**: fortfarande pågående eller avklippta vid uppföljningstiden). Exempel: **47,5 %** innebär att ungefär hälften fått en händelse och hälften inte (censur), i linje med hur simuleringen är kalibrerad.
+    render_card_header(
+        SWEDISH_LABELS["overview_chart_title"],
+        SWEDISH_LABELS["overview_chart_subtitle"],
+        SWEDISH_LABELS["overview_chart_tag"],
+    )
 
-**Ändra stickprovsstorlek**  
-I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...)`, `simulate_workplace(n=10_000, ...)` och `simulate_friendships(n=5_000, ...)` — kör sedan `python scripts/simulate_swedish.py` och ladda om appen.
-        """)
-
-    # Hero chart (Visual 15): 3 clean KM curves, no CI bands.
     fig = go.Figure()
-    for domain in ["romantisk", "arbetsplats", "vanskap"]:
+    for domain in domains:
         kmf = stats[domain]["kmf"]
         sf = kmf.survival_function_
         x = sf.index.values
@@ -167,61 +157,46 @@ I `generate_all_datasets()` kan du t.ex. sätta `simulate_romantic(n=10_000, ...
         )
 
     fig.update_layout(
-        **get_plotly_template(theme),
-        height=300,
-        margin=dict(l=20, r=20, t=10, b=20),
-        xaxis_title="Månader",
-        yaxis_title="Överlevnad",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
+        **get_plotly_base_layout(theme),
+        height=420,
+        margin=dict(l=20, r=20, t=24, b=20),
+        xaxis_title=SWEDISH_LABELS["axis_months"],
+        yaxis_title=SWEDISH_LABELS["axis_survival"],
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
     )
     fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "oversikt_kurvor",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
-    )
-    st.caption(
-        "Överlevnadskurvor för tre svenska relationsdomäner. Klicka på 'Överlevnadskurvor' i menyn för detaljerad analys."
+        caption=SWEDISH_LABELS["overview_chart_caption"],
+        filename="oversikt_kurvor",
+        theme=theme,
     )
 
-    with st.expander("Vad visar detta?"):
-        st.markdown("""
-**Hur länge håller relationerna?**
+    with st.expander(SWEDISH_LABELS["expander_chart_help_title"]):
+        st.markdown(SWEDISH_LABELS["overview_expander_chart_md"])
 
-Kurvorna visar hur stor andel av relationerna som fortfarande pågår vid varje tidpunkt:
+    st.markdown(SWEDISH_LABELS["overview_summary_line"].format(n=total_n))
 
-- **Höjden (Y-axeln):** Andelen relationer som inte har avslutats. 1.0 betyder att alla fortfarande pågår.
-- **Tiden (X-axeln):** Antal månader sedan relationen startade.
-- **Brant nedgång:** Många relationer avslutas under den perioden.
-- **Plan kurva:** Relationerna som finns kvar blir mer stabila över tid.
+    st.markdown(f"### {SWEDISH_LABELS['snabbval_title']}")
+    st.caption(SWEDISH_LABELS["snabbval_caption"])
+    q1, q2, q3 = st.columns(3)
+    with q1:
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['nav_min_relation']}**")
+            st.caption(SWEDISH_LABELS["quick_action_min_relation_desc"])
+            st.page_link(_PAGES["min_relation"], label=SWEDISH_LABELS["nav_min_relation"])
+    with q2:
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['quick_action_compare_groups']}**")
+            st.caption(SWEDISH_LABELS["quick_action_compare_groups_desc"])
+            st.page_link(_PAGES["subgroup"], label=SWEDISH_LABELS["nav_subgroup"])
+    with q3:
+        with st.container(border=True):
+            st.markdown(f"**{SWEDISH_LABELS['quick_action_competing']}**")
+            st.caption(SWEDISH_LABELS["quick_action_competing_desc"])
+            st.page_link(_PAGES["competing_risks"], label=SWEDISH_LABELS["nav_competing_risks"])
 
-**Vad betyder "median"?**
-Medianen är tidpunkten då hälften av relationerna har avslutats. Om medianen är 60 månader betyder det att efter 5 år har hälften av relationerna tagit slut.
+    with st.expander(SWEDISH_LABELS["about_project"], expanded=False):
+        st.markdown(SWEDISH_LABELS["about_project_md"])
 
-**Skillnader mellan områden:**
-- **Romantiska relationer** tenderar att vara längre (högre median).
-- **Arbetsplatsrelationer** har ofta högre omsättning i början (provanställningar).
-- **Vänskapsrelationer** varierar beroende på hur de definieras.
-
-**Exempel:** Om kurvan visar 0.8 vid 60 månader betyder det att 80% av relationerna fortfarande pågår efter 5 år.
-        """)
-
-    # Data scale summary (Visual 16)
-    total_n = len(_load_all())
-    st.markdown(
-        f"Baserat på **{total_n:,}** simulerade relationer kalibrerade mot SCB:s officiella statistik."
-    )
-
-    # CTA
-    if st.button("Testa din relation", type="primary"):
-        # The app uses a sidebar radio without an explicit key; Streamlit typically keys it by label.
-        # Setting this session value makes the navigation jump in most Streamlit versions.
-        st.session_state["Navigation"] = "Min Relation"
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

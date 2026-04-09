@@ -4,8 +4,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import APP_VERSION
+from dashboard.components.layout import (
+    render_alert_card,
+    render_card_header,
+    render_empty_state,
+    render_error_card,
+    render_footer_note,
+    render_page_header,
+    render_plotly_chart_box,
+)
 from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_template, hex_to_rgba
+from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 
 import numpy as np
 from plotly.subplots import make_subplots
@@ -43,7 +54,11 @@ def render() -> None:
     from dashboard.components.theme import normalize_theme
 
     theme = normalize_theme(st.session_state.get("theme", "light"))
-    st.title("Modellvalidering")
+    render_page_header(
+        SWEDISH_LABELS["eyebrow_validation"],
+        SWEDISH_LABELS["nav_model_validation"],
+        SWEDISH_LABELS["model_validation_lead"],
+    )
 
     try:
         _ = load_all_domains()
@@ -53,19 +68,25 @@ def render() -> None:
             validation_df = validate_against_truth(cox_models)
     except Exception as e:
         safe_error(
-            "Kunde inte anpassa modeller eller skapa validering.",
+            SWEDISH_LABELS["mv_error_fit"],
             e,
             context="model_validation.render",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     if validation_df is None or len(validation_df) == 0:
-        st.warning("Ingen valideringsdata kunde beräknas.")
+        render_empty_state(
+            SWEDISH_LABELS["mv_empty_validation"],
+            SWEDISH_LABELS["empty_select_filters"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # Domain filter
     domain_filter = st.radio(
-        "Visa domän",
+        SWEDISH_LABELS["mv_radio_show_domain"],
         ["Alla", "Romantisk", "Arbetsplats", "Vänskap"],
         horizontal=True,
         key="mv_domain_filter",
@@ -77,7 +98,11 @@ def render() -> None:
         validation_df = validation_df[validation_df["domain"] == domain_map[domain_filter]].copy()
 
     if len(validation_df) == 0:
-        st.info("Ingen data för vald domän.")
+        render_empty_state(
+            SWEDISH_LABELS["mv_empty_domain"],
+            SWEDISH_LABELS["empty_select_filters"],
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     # --- Visual 11: Coverage probability summary ---
@@ -86,16 +111,22 @@ def render() -> None:
     pct = (covered / total * 100) if total > 0 else 0.0
 
     if pct > 85:
-        st.success(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet."
+        render_alert_card(
+            "success",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet.",
         )
     elif pct > 70:
-        st.warning(
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet. Något lägre än förväntat."
+        render_alert_card(
+            "warning",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet — något lägre än förväntat.",
         )
     else:
-        st.error(
-            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem."
+        render_alert_card(
+            "danger",
+            "Täckningsgrad",
+            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem.",
         )
 
     # --- Scatter: True vs estimated ---
@@ -108,9 +139,16 @@ def render() -> None:
     )
 
     if len(scatter_df) == 0:
-        st.warning("Det finns inga giltiga punkter för sant vs skattat-diagrammet.")
+        render_empty_state(
+            SWEDISH_LABELS["mv_empty_scatter"],
+            SWEDISH_LABELS["empty_select_filters"],
+        )
     else:
-        template = get_plotly_template(theme)
+        render_card_header(
+            SWEDISH_LABELS["mv_scatter_card_title"],
+            SWEDISH_LABELS["mv_scatter_card_sub"],
+            tag=SWEDISH_LABELS["mv_scatter_tag"],
+        )
         fig = go.Figure()
 
         # Determine bounds for diagonal
@@ -185,29 +223,22 @@ def render() -> None:
         )
 
         fig.update_layout(
-            **template,
-            title="Sant vs skattat log(RK)",
+            **get_plotly_base_layout(theme),
+            title="Sant mot skattat log(RK)",
             xaxis_title="Sant log(RK)",
             yaxis_title="Skattat log(RK)",
             height=420,
             margin=dict(l=50, r=20, t=50, b=50),
-            legend=dict(x=0.02, y=0.98),
+            legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
         )
         fig.update_xaxes(range=[lo, hi])
         fig.update_yaxes(range=[lo, hi])
 
-        st.plotly_chart(
+        render_plotly_chart_box(
             fig,
-            use_container_width=True,
-            config={
-                "toImageButtonOptions": {
-                    "format": "png",
-                    "filename": "validering_scatter",
-                    "height": 600,
-                    "width": 1000,
-                    "scale": 2,
-                }
-            },
+            caption="Punkter nära diagonalen innebär god återfinning av sanna log(RK).",
+            filename="validering_scatter",
+            theme=theme,
         )
 
     with st.expander("Hur fungerar valideringen?"):
@@ -217,7 +248,7 @@ def render() -> None:
 Eftersom vi använder simulerad data med kända "sanna" värden, kan vi kontrollera
 hur väl modellen återfinner dessa värden.
 
-**Sant vs. skattat diagram:**
+**Sant mot skattat diagram:**
 - Varje punkt representerar en faktor: det sanna värdet (x) mot det skattade värdet (y)
 - Punkter nära diagonalen = modellen träffar rätt
 - Felstaplar visar osäkerhetsmarginalen
@@ -250,7 +281,11 @@ hur väl modellen återfinner dessa värden.
     show_cols = ["Domän", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
     for c in show_cols:
         if c not in table_df.columns:
-            st.warning("Valideringstabellen saknar förväntade kolumner.")
+            render_alert_card(
+                "warning",
+                "Tabellfel",
+                "Valideringstabellen saknar förväntade kolumner.",
+            )
             break
     else:
         styled = table_df[show_cols].style.format(
@@ -276,14 +311,18 @@ hur väl modellen återfinner dessa värden.
         # CSV download
         csv_data = table_df[show_cols].to_csv(index=False).encode("utf-8")
         st.download_button(
-            "Ladda ner som CSV",
+            SWEDISH_LABELS["download_csv"],
             csv_data,
             file_name="modellvalidering.csv",
             mime="text/csv",
         )
 
     # --- Visual 12: Sensitivity strip plot ---
-    st.subheader("Sensitivitetsanalys")
+    render_card_header(
+        SWEDISH_LABELS["mv_sensitivity_card_title"],
+        SWEDISH_LABELS["mv_sensitivity_card_sub"],
+        tag=SWEDISH_LABELS["mv_sensitivity_tag"],
+    )
 
     with st.expander("Vad mäter sensitivitetsanalysen?"):
         st.markdown("""
@@ -327,11 +366,17 @@ tillförlitlighet.
             e,
             context="model_validation.load_sensitivity",
         )
+        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     needed_cols = {"seed", "domain", "median_duration"}
     if not needed_cols.issubset(set(sens.columns)):
-        st.warning("Sensitivitetsdata saknar förväntade kolumner.")
+        render_error_card(
+            SWEDISH_LABELS["error_load_failed"],
+            "Sensitivitetsdata saknar förväntade kolumner.",
+        )
+        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
         st.stop()
 
     sens = sens.copy()
@@ -346,7 +391,6 @@ tillförlitlighet.
         subplot_titles=[DOMAIN_LABELS["romantisk"], DOMAIN_LABELS["arbetsplats"], DOMAIN_LABELS["vanskap"]],
     )
 
-    template = get_plotly_template(theme)
     domains = ["romantisk", "arbetsplats", "vanskap"]
     for i, domain in enumerate(domains, start=1):
         sub = sens[sens["domain"] == domain].copy()
@@ -390,26 +434,18 @@ tillförlitlighet.
         fig_s.update_xaxes(title_text="Simuleringsfrö", row=1, col=i)
 
     fig_s.update_layout(
-        **template,
+        **get_plotly_base_layout(theme),
         title="Stabilitet över 5 simuleringar",
         yaxis_title="Median varaktighet (månader)",
         height=420,
         margin=dict(l=50, r=20, t=60, b=50),
     )
 
-    st.plotly_chart(
+    render_plotly_chart_box(
         fig_s,
-        use_container_width=True,
-        config={
-            "toImageButtonOptions": {
-                "format": "png",
-                "filename": "sensitivitet",
-                "height": 600,
-                "width": 1000,
-                "scale": 2,
-            }
-        },
+        caption="Varje punkt: oberoende simulering. Smal spridning = stabil medianvaraktighet.",
+        filename="sensitivitet",
+        theme=theme,
     )
-    st.caption(
-        "Varje punkt representerar en oberoende simulering. Smal spridning innebär att resultaten är stabila."
-    )
+
+    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
