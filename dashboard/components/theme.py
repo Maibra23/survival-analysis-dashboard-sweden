@@ -392,7 +392,7 @@ def apply_theme(theme: str) -> None:
       margin-top: 0;
       border-bottom: 1px solid {border_subtle};
     }}
-    .page-header-left {{ flex: 1 1 280px; min-width: 0; }}
+    .page-header-left {{ flex: 1 1 min(280px, 100%); min-width: 0; }}
     .page-header-product {{
       font-size: 13px;
       font-weight: 600;
@@ -403,7 +403,7 @@ def apply_theme(theme: str) -> None:
     }}
     h1.page-title {{
       color: {text_primary} !important;
-      font-size: 28px !important;
+      font-size: clamp(22px, 5vw, 28px) !important;
       font-weight: 600 !important;
       margin: 0 0 6px 0 !important;
     }}
@@ -418,7 +418,7 @@ def apply_theme(theme: str) -> None:
       flex: 0 0 auto;
     }}
     .header-meta-period {{
-      font-size: 22px;
+      font-size: clamp(18px, 4vw, 22px);
       font-weight: 300;
       color: {text_primary};
       line-height: 1.2;
@@ -496,7 +496,7 @@ def apply_theme(theme: str) -> None:
     }}
     .kpi-value {{
       font-family: var(--font-mono);
-      font-size: 32px;
+      font-size: clamp(24px, 4vw, 32px);
       font-weight: 600;
       color: {text_primary};
       line-height: 1.1;
@@ -848,7 +848,7 @@ def apply_theme(theme: str) -> None:
     }}
     h1 {{
         color: {text_primary} !important;
-        font-size: 28px !important;
+        font-size: clamp(22px, 5vw, 28px) !important;
         font-weight: 600 !important;
         letter-spacing: -0.02em !important;
         line-height: 1.25 !important;
@@ -856,7 +856,7 @@ def apply_theme(theme: str) -> None:
     }}
     h2 {{
         color: {text_primary} !important;
-        font-size: 20px !important;
+        font-size: clamp(18px, 3.5vw, 20px) !important;
         font-weight: 600 !important;
         line-height: 1.3 !important;
         margin-top: 24px !important;
@@ -895,6 +895,11 @@ def apply_theme(theme: str) -> None:
     [data-testid="stAppViewContainer"] .stToggle label span {{
         font-size: 12px !important;
         color: {text_secondary} !important;
+    }}
+
+    /* Sliders: extra vertical padding for easier touch targets */
+    section.main [data-testid="stSlider"] {{
+        padding: 8px 0;
     }}
 
     /* Dashboard cards */
@@ -994,7 +999,7 @@ def apply_theme(theme: str) -> None:
         border: 1px solid {border_subtle};
     }}
     .result-box .big-num {{
-        font-size: 40px;
+        font-size: clamp(28px, 7vw, 40px);
         font-weight: 600;
         color: {accent};
     }}
@@ -1021,13 +1026,13 @@ def apply_theme(theme: str) -> None:
         margin-bottom: 16px;
     }}
     .step-dot {{
-        width: 28px;
-        height: 28px;
+        width: 36px;
+        height: 36px;
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 500;
     }}
     .step-dot.done {{
@@ -1043,7 +1048,7 @@ def apply_theme(theme: str) -> None:
         color: {text_tertiary};
     }}
     .step-line {{
-        width: 24px;
+        width: 20px;
         height: 1px;
         background: {border_subtle};
     }}
@@ -1171,6 +1176,48 @@ def apply_theme(theme: str) -> None:
         .lp-nav-grid {{ grid-template-columns: 1fr; }}
         .kpi-grid {{ grid-template-columns: repeat(2, 1fr); }}
         [data-testid="stSidebar"] {{ min-width: 200px !important; width: 200px !important; }}
+    }}
+
+    @media (max-width: 768px) {{
+        :root {{
+            --kri-pad-x: 1rem;
+            --kri-pad-y: 1.25rem;
+        }}
+        .page-header {{
+            flex-direction: column;
+            align-items: stretch;
+        }}
+        .page-header-left {{
+            flex-basis: auto;
+        }}
+        .header-meta {{
+            text-align: left;
+            margin-top: 8px;
+        }}
+        .kpi-card {{
+            min-height: 100px;
+            padding: 14px 14px 14px 18px;
+        }}
+        .result-box .big-num {{
+            font-size: clamp(26px, 9vw, 32px);
+        }}
+        .footer-note {{
+            font-size: 13px;
+        }}
+        .dashboard-card {{
+            padding: 18px;
+        }}
+        .risk-bar {{
+            flex-wrap: wrap;
+        }}
+        .risk-bar-label {{
+            min-width: 0;
+            flex: 1 1 100%;
+        }}
+        .step-indicator {{
+            flex-wrap: wrap;
+            row-gap: 10px;
+        }}
     }}
 
     @media (max-width: 520px) {{

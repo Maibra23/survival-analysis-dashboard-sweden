@@ -1,2 +1,5 @@
 pre-commit>=3.7.0
 
+# Optional: responsive screenshot script (scripts/capture_responsive_screenshots.py)
+# playwright>=1.40.0
+

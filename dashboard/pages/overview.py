@@ -102,7 +102,8 @@ def render() -> None:
     )
     diss_str = "—" if mean_dissolution_pct is None or np.isnan(mean_dissolution_pct) else f"{mean_dissolution_pct:.1f}%"
 
-    k1, k2, k3, k4 = st.columns(4)
+    # 2×2 grid: better on tablet/mobile than four squeezed columns
+    k1, k2 = st.columns(2)
     with k1:
         render_kpi_card(
             SWEDISH_LABELS["kpi_median_survival"],
@@ -116,6 +117,7 @@ def render() -> None:
             f"{total_n:,}".replace(",", " "),
             variant="gold",
         )
+    k3, k4 = st.columns(2)
     with k3:
         render_kpi_card(
             SWEDISH_LABELS["kpi_domains_covered"],
@@ -179,7 +181,8 @@ def render() -> None:
 
     st.markdown(f"### {SWEDISH_LABELS['snabbval_title']}")
     st.caption(SWEDISH_LABELS["snabbval_caption"])
-    q1, q2, q3 = st.columns(3)
+    # Two columns on first row, full-width third — avoids three cramped columns on narrow viewports
+    q1, q2 = st.columns(2)
     with q1:
         with st.container(border=True):
             st.markdown(f"**{SWEDISH_LABELS['nav_min_relation']}**")
@@ -190,7 +193,8 @@ def render() -> None:
             st.markdown(f"**{SWEDISH_LABELS['quick_action_compare_groups']}**")
             st.caption(SWEDISH_LABELS["quick_action_compare_groups_desc"])
             st.page_link(_PAGES["subgroup"], label=SWEDISH_LABELS["nav_subgroup"])
-    with q3:
+    q3_col = st.columns(1)[0]
+    with q3_col:
         with st.container(border=True):
             st.markdown(f"**{SWEDISH_LABELS['quick_action_competing']}**")
             st.caption(SWEDISH_LABELS["quick_action_competing_desc"])

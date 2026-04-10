@@ -68,10 +68,11 @@ def _render_step1(theme: str) -> None:
     """Render the relationship type selection cards."""
     st.markdown(_step_indicator(1, theme), unsafe_allow_html=True)
 
-    cols = st.columns(3)
     domains = ["romantisk", "arbetsplats", "vanskap"]
-
-    for col, domain in zip(cols, domains):
+    # 2+1 layout: larger touch targets on tablet/phone than three equal columns
+    row1a, row1b = st.columns(2)
+    row_pairs = [(row1a, domains[0]), (row1b, domains[1])]
+    for col, domain in row_pairs:
         meta = DOMAIN_META[domain]
         with col:
             card_clicked = st.button(
@@ -83,6 +84,18 @@ def _render_step1(theme: str) -> None:
                 st.session_state.mr_domain = domain
                 st.session_state.mr_step = 2
                 st.rerun()
+    row2 = st.columns(1)[0]
+    meta = DOMAIN_META[domains[2]]
+    with row2:
+        card_clicked = st.button(
+            f"{meta['icon']}  **{DOMAIN_LABELS[domains[2]]}**\n\n{meta['desc']}",
+            key=f"card_{domains[2]}",
+            use_container_width=True,
+        )
+        if card_clicked:
+            st.session_state.mr_domain = domains[2]
+            st.session_state.mr_step = 2
+            st.rerun()
 
     st.markdown(
         '<div class="info-box">Välj en relationstyp ovan. Du får sedan svara på '
@@ -259,12 +272,10 @@ def _render_step2(theme: str) -> None:
 
     form_data = STEP2_RENDERERS[domain](theme)
 
-    col_left, col_right = st.columns([3, 1])
-    with col_right:
-        if st.button(f"{SWEDISH_LABELS['btn_calculate']} \u2192", use_container_width=True):
-            st.session_state.mr_form = form_data
-            st.session_state.mr_step = 3
-            st.rerun()
+    if st.button(f"{SWEDISH_LABELS['btn_calculate']} \u2192", use_container_width=True):
+        st.session_state.mr_form = form_data
+        st.session_state.mr_step = 3
+        st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -670,15 +681,14 @@ def _render_step3(theme: str) -> None:
     # --- Survival curve chart ---
     if "mr_plot_view_nonce" not in st.session_state:
         st.session_state.mr_plot_view_nonce = 0
-    reset_col, _ = st.columns([1, 4])
-    with reset_col:
-        if st.button(
-            "Återställ visning",
-            key="mr_survival_reset_plot",
-            help="Återställ zoom och axlar till ursprungsläget för kurvan nedan.",
-        ):
-            st.session_state.mr_plot_view_nonce += 1
-            st.rerun()
+    if st.button(
+        "Återställ visning",
+        key="mr_survival_reset_plot",
+        use_container_width=True,
+        help="Återställ zoom och axlar till ursprungsläget för kurvan nedan.",
+    ):
+        st.session_state.mr_plot_view_nonce += 1
+        st.rerun()
 
     render_card_header(
         SWEDISH_LABELS["mr_chart_card_title"],
