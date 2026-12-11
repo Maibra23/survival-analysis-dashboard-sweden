@@ -17,7 +17,7 @@
 
 ### Task 1.1 — Scaffolding + PRD + Methodology
 
-**Tool:** the assistant x1 | **Duration:** 50 min | **Dependencies:** None
+**Tool:** assistant x1 | **Duration:** 50 min | **Dependencies:** None
 
 **PROMPT:**
 
@@ -164,7 +164,7 @@ Git init, commit: "feat: project scaffolding with 3 domains and dual theme"
 
 ### Task 1.2 — SCB Open Data API Integration
 
-**Tool:** the assistant x1 | **Duration:** 45 min | **Dependencies:** Task 1.1
+**Tool:** assistant x1 | **Duration:** 45 min | **Dependencies:** Task 1.1
 
 **PROMPT:**
 
@@ -227,7 +227,7 @@ Commit: "feat: SCB pxweb API integration with retry and caching"
 
 ### Task 1.3 — Simulation Engine (3 Domains)
 
-**Tool:** the assistant x1 | **Duration:** 90 min | **Dependencies:** Task 1.2
+**Tool:** assistant x1 | **Duration:** 90 min | **Dependencies:** Task 1.2
 
 This is the statistical core. Addresses flaws F1 (circular calibration), F4 (independent covariates), F6 (single seed).
 
@@ -470,7 +470,7 @@ Commit: "feat: simulation engine with conditional covariates (F4), true params (
 
 ### Task 1.4 — Dataset Loader and Feature Engineering
 
-**Tool:** the assistant x1 | **Duration:** 45 min | **Dependencies:** Task 1.3
+**Tool:** assistant x1 | **Duration:** 45 min | **Dependencies:** Task 1.3
 
 **PROMPT:**
 
@@ -548,7 +548,7 @@ Commit: "feat: dataset loader (3 domains) and feature engineering"
 
 ### Task 1.5 — PROJECT_MAP Update
 
-**Tool:** the assistant x1 | **Duration:** 15 min | **Dependencies:** All Day 1 tasks
+**Tool:** assistant x1 | **Duration:** 15 min | **Dependencies:** All Day 1 tasks
 
 **PROMPT:**
 
@@ -570,7 +570,7 @@ Commit: "docs: update PROJECT_MAP after Day 1"
 
 ### Task 2.1 — Survival Models with Diagnostics
 
-**Tool:** the assistant x1 | **Duration:** 90 min | **Dependencies:** Tasks 1.3, 1.4
+**Tool:** assistant x1 | **Duration:** 90 min | **Dependencies:** Tasks 1.3, 1.4
 **Flaw fixes:** F1 (validation), F2 (PH diagnostics), F3 (conditional survival)
 
 **PROMPT:**
@@ -710,7 +710,7 @@ Commit: "feat: survival models with PH diagnostics (F2), conditional survival (F
 
 ### Task 2.2 — Competing Risks Module
 
-**Tool:** the assistant x1 | **Duration:** 60 min | **Dependencies:** Task 2.1
+**Tool:** assistant x1 | **Duration:** 60 min | **Dependencies:** Task 2.1
 
 **PROMPT:**
 
