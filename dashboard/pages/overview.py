@@ -1,33 +1,49 @@
+"""Översikt: executive overview of the three simulated relationship domains.
+
+Domain figures are reported separately. A cross-domain average of medians or
+event proportions has no population meaning and is intentionally not shown.
+"""
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np
-import plotly.graph_objects as go
+import pandas as pd
 import streamlit as st
 
 from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION, DOMAIN_CONFIG
+from config.ui_constants import DOMAIN_CONFIG, DOMAIN_META, MODEL_LABELS, SIMULATED_PERIOD_NOTE
+from dashboard.components.charts import DOMAIN_DASH, DOMAIN_LINE_KEY, DOMAIN_SYMBOL, KMSeries, domain_color, km_figure
+from dashboard.components.formatting import fmt_int, fmt_interval, fmt_months, fmt_num, fmt_pct
 from dashboard.components.layout import (
-    render_card_header,
+    StatItem,
+    render_chart,
     render_error_card,
-    render_footer_note,
-    render_kpi_card,
+    render_nav_card,
+    render_notice,
+    render_page_footer,
     render_page_header,
-    render_plotly_chart_box,
+    render_section_heading,
+    render_stat_summary_card,
+    render_table,
 )
 from dashboard.components.security import safe_error
-from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
-
+from dashboard.components.theme import current_theme
+from models.derived_metrics import km_at_times, km_summary, risk_table_times
 from models.survival_models import _prepare_domain_df, fit_kaplan_meier
 from scripts.loader import load_all_domains
 
-_PAGES = {
-    "min_relation": st.Page("streamlit_pages/pg_min_relation.py", title=SWEDISH_LABELS["nav_min_relation"]),
-    "subgroup": st.Page("streamlit_pages/pg_subgroup_comparison.py", title=SWEDISH_LABELS["nav_subgroup"]),
-    "competing_risks": st.Page("streamlit_pages/pg_competing_risks.py", title=SWEDISH_LABELS["nav_competing_risks"]),
-}
+DOMAINS = ["romantisk", "arbetsplats", "vanskap"]
+
+def _pages() -> dict:
+    """Page handles for navigation cards (created per run, not at import)."""
+    return {
+        "min_relation": st.Page("streamlit_pages/pg_min_relation.py", title=SWEDISH_LABELS["nav_min_relation"]),
+        "subgroup": st.Page("streamlit_pages/pg_subgroup_comparison.py", title=SWEDISH_LABELS["nav_subgroup"]),
+        "competing_risks": st.Page("streamlit_pages/pg_competing_risks.py", title=SWEDISH_LABELS["nav_competing_risks"]),
+    }
 
 
 @st.cache_data(show_spinner="Laddar data...")
@@ -39,7 +55,7 @@ def _load_all():
 def _fit_km_all_domains():
     df_all = _load_all()
     results = {}
-    for domain in ["romantisk", "arbetsplats", "vanskap"]:
+    for domain in DOMAINS:
         T, E, _cox_df = _prepare_domain_df(df_all, domain)
         kmf = fit_kaplan_meier(T, E, label=domain)
         n = int(len(T))
@@ -47,6 +63,8 @@ def _fit_km_all_domains():
         median = float(kmf.median_survival_time_) if kmf.median_survival_time_ is not None else np.nan
         results[domain] = {
             "kmf": kmf,
+            "T": np.asarray(T),
+            "E": np.asarray(E),
             "n": n,
             "events": events,
             "event_rate": (events / n) if n > 0 else np.nan,
@@ -55,152 +73,193 @@ def _fit_km_all_domains():
     return results
 
 
-def _fmt_median_months(x: float) -> str:
-    if x is None or (isinstance(x, float) and (np.isnan(x) or np.isinf(x))):
-        return "—"
-    if float(x) >= 1000:
-        return "—"
-    if abs(float(x) - round(float(x))) < 1e-9:
-        return f"{int(round(float(x)))}"
-    return f"{float(x):.1f}"
+def _interpretation(stats: dict) -> str:
+    rows = []
+    for d in DOMAINS:
+        s = km_summary(stats[d]["kmf"], stats[d]["T"], stats[d]["E"])
+        rows.append((d, s["median"], s["median_ci_lower"], s["median_ci_upper"]))
+    est = [r for r in rows if np.isfinite(r[1])]
+    if not est:
+        return ""
+    est.sort(key=lambda r: r[1])
+    parts = [
+        f"{DOMAIN_CONFIG[d]['label'].lower()} {fmt_months(m)} {fmt_interval(lo, hi, kind='num', decimals=0)}"
+        for d, m, lo, hi in est
+    ]
+    shortest, longest = est[0], est[-1]
+    return (
+        "Medianen är den tid då hälften av relationerna i en domän har avslutats. I de simulerade kohorterna "
+        f"är den kortast för {DOMAIN_CONFIG[shortest[0]]['label'].lower()} och längst för "
+        f"{DOMAIN_CONFIG[longest[0]]['label'].lower()} ({', '.join(parts)}; 95 % konfidensintervall inom hakparentes). "
+        "Domänerna beskriver olika slags avslut, så kurvorna jämför tidsmönster och inte en gemensam risk. "
+        "Skillnaderna speglar simuleringens antaganden och ska inte läsas som fakta om svenska relationer."
+    )
 
 
 def render() -> None:
-    theme = st.session_state.get("theme", "light")
+    theme = current_theme()
 
     render_page_header(
-        eyebrow=SWEDISH_LABELS["overview_eyebrow"],
+        eyebrow="Utforska · Översikt",
         title=SWEDISH_LABELS["overview_title"],
-        subtitle="",
-        meta="",
-        show_eyebrow=True,
-        show_meta=False,
+        subtitle=(
+            "Hur länge varar romantiska relationer, anställningar och vänskaper? Sidan sammanfattar tre "
+            "simulerade kohorter med överlevnadsanalys. Varje domän redovisas för sig, eftersom händelserna "
+            "som avslutar en relation skiljer sig åt mellan domänerna."
+        ),
+        provenance=("simulated", "model"),
+        meta_chips=("n = 30 000", "3 domäner", "95 % KI"),
     )
 
     try:
         stats = _fit_km_all_domains()
     except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["error_load_failed"],
-            e,
-            context="overview.render",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        safe_error(SWEDISH_LABELS["error_load_failed"], e, context="overview.render")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
-    domains = ["romantisk", "arbetsplats", "vanskap"]
-    medians = [stats[d]["median"] for d in domains]
-    valid_medians = [float(m) for m in medians if m is not None and not (isinstance(m, float) and np.isnan(m))]
-    med_str = _fmt_median_months(float(np.nanmean(valid_medians))) if valid_medians else "—"
+    summaries = {d: km_summary(stats[d]["kmf"], stats[d]["T"], stats[d]["E"]) for d in DOMAINS}
 
-    total_n = len(_load_all())
-    domains_n = len(domains)
-    event_rates = [stats[d]["event_rate"] for d in domains]
-    mean_dissolution_pct = (
-        float(np.nanmean(event_rates) * 100.0) if event_rates else float("nan")
+    # --- Data coverage -----------------------------------------------------
+    render_section_heading(
+        "Datatäckning och källor",
+        "Individdata är simulerade. Endast romantiska relationer har en direkt kalibreringskälla i SCB:s statistik.",
+        eyebrow="Underlag",
     )
-    diss_str = "—" if mean_dissolution_pct is None or np.isnan(mean_dissolution_pct) else f"{mean_dissolution_pct:.1f}%"
-
-    # 2×2 grid: better on tablet/mobile than four squeezed columns
-    k1, k2 = st.columns(2)
-    with k1:
-        render_kpi_card(
-            SWEDISH_LABELS["kpi_median_survival"],
-            med_str,
-            unit="mån",
-            variant="primary",
+    cov_rows = []
+    subtypes = {
+        "romantisk": "Äktenskap (7 000), samboskap (3 000)",
+        "arbetsplats": "Anställning, offentlig och privat sektor",
+        "vanskap": "Vänskap",
+    }
+    for d in DOMAINS:
+        s = summaries[d]
+        cov_rows.append(
+            {
+                "Domän": DOMAIN_CONFIG[d]["label"],
+                "Relationstyper": subtypes[d],
+                "Observationer": fmt_int(s["n"]),
+                "Längsta uppföljning": fmt_months(s["max_follow_up"]),
+                "Kalibrering": DOMAIN_META[d]["calibration"],
+            }
         )
-    with k2:
-        render_kpi_card(
-            SWEDISH_LABELS["kpi_sample_size"],
-            f"{total_n:,}".replace(",", " "),
-            variant="gold",
-        )
-    k3, k4 = st.columns(2)
-    with k3:
-        render_kpi_card(
-            SWEDISH_LABELS["kpi_domains_covered"],
-            str(domains_n),
-            variant="success",
-        )
-    with k4:
-        render_kpi_card(
-            SWEDISH_LABELS["kpi_dissolution_rate"],
-            diss_str,
-            variant="danger",
-        )
-
-    with st.expander(SWEDISH_LABELS["expander_kpi_help_title"]):
-        st.markdown(SWEDISH_LABELS["overview_expander_kpi_md"])
-
-    render_card_header(
-        SWEDISH_LABELS["overview_chart_title"],
-        SWEDISH_LABELS["overview_chart_subtitle"],
-        SWEDISH_LABELS["overview_chart_tag"],
+    render_table(
+        pd.DataFrame(cov_rows),
+        numeric_cols=["Observationer", "Längsta uppföljning"],
+        swatches={DOMAIN_CONFIG[d]["label"]: domain_color(d, theme) for d in DOMAINS},
+        swatch_col="Domän",
+        caption=f"Simulerad individdata. {SIMULATED_PERIOD_NOTE}. Relationer som pågår vid uppföljningens slut är censurerade.",
     )
 
-    fig = go.Figure()
-    for domain in domains:
-        kmf = stats[domain]["kmf"]
-        sf = kmf.survival_function_
-        x = sf.index.values
-        y = sf.iloc[:, 0].values
-        color = get_color(DOMAIN_CONFIG[domain]["token"], theme)
-        fig.add_trace(
-            go.Scatter(
-                x=x,
-                y=y,
-                mode="lines",
-                name=DOMAIN_CONFIG[domain]["label"],
-                line=dict(color=color, width=2.5),
-                hovertemplate="%{x:.0f} mån<br>%{y:.3f}<extra></extra>",
+    # --- Domain summaries --------------------------------------------------
+    render_section_heading(
+        "Nyckeltal per domän",
+        "Median och andel kvar efter fem år skattas med Kaplan-Meier, som tar hänsyn till censurering.",
+        eyebrow="Sammanfattning",
+    )
+    cols = st.columns(3, gap="medium")
+    for col, d in zip(cols, DOMAINS):
+        s = summaries[d]
+        at5 = km_at_times(stats[d]["kmf"], [60]).iloc[0]
+        with col:
+            render_stat_summary_card(
+                title=DOMAIN_CONFIG[d]["label"],
+                subtitle=DOMAIN_META[d]["desc"],
+                hero_label="Medianöverlevnad",
+                hero_value=fmt_num(s["median"], 0) if np.isfinite(s["median"]) else "ej skattbar",
+                hero_unit="mån" if np.isfinite(s["median"]) else "",
+                hero_ci=f"95 % KI {fmt_interval(s['median_ci_lower'], s['median_ci_upper'], kind='num', decimals=0)}",
+                items=[
+                    StatItem("Observationer", fmt_int(s["n"])),
+                    StatItem("Avslutade (händelser)", f"{fmt_int(s['events'])} ({fmt_pct(s['event_proportion'], 1)})"),
+                    StatItem("Censurerade", fmt_int(s["censored"])),
+                    StatItem("Kvar efter 5 år", fmt_pct(at5["survival"])),
+                    StatItem("95 % KI, 5 år", fmt_interval(at5["ci_lower"], at5["ci_upper"], kind="pct", decimals=0)),
+                    StatItem("Längsta uppföljning", fmt_months(s["max_follow_up"])),
+                ],
+                series_color=domain_color(d, theme),
+                line_key_class=DOMAIN_LINE_KEY[d],
             )
+    st.caption(
+        "Andelen avslutade är andelen observationer med en registrerad händelse. Den är inte en sannolikhet, "
+        "eftersom censurerade relationer kan avslutas senare."
+    )
+
+    # --- Main KM figure ----------------------------------------------------
+    render_section_heading(
+        "Överlevnadskurvor per domän",
+        "Andel relationer som fortfarande pågår, efter tid sedan start.",
+        eyebrow="Kaplan-Meier",
+    )
+    x_max = 240.0
+    series = [
+        KMSeries(
+            label=DOMAIN_CONFIG[d]["label"], kmf=stats[d]["kmf"], T=stats[d]["T"], E=stats[d]["E"],
+            color=domain_color(d, theme), dash=DOMAIN_DASH[d], symbol=DOMAIN_SYMBOL[d],
+        )
+        for d in DOMAINS
+    ]
+    fig = km_figure(series, theme, x_max=x_max, risk_times=risk_table_times(x_max), height=580)
+    render_chart(
+        fig,
+        title="Kaplan-Meier-skattning med 95 % konfidensband",
+        subtitle="Streckad horisontell linje vid 50 %. Prickade lodlinjer markerar medianen. Små streck på kurvorna markerar censurering.",
+        note=(
+            "Tabellen under diagrammet visar antal relationer som fortfarande följs vid varje tidpunkt. "
+            "Arbetsplatsdomänen följs upp till 360 månader; hela förloppet visas under Överlevnadskurvor."
+        ),
+        source="simulerad individdata, egna beräkningar",
+        filename="oversikt_kaplan_meier",
+        key=f"ov_km_{theme}",
+    )
+    interp = _interpretation(stats)
+    if interp:
+        st.markdown(f'<p class="sa-interpretation">{interp}</p>', unsafe_allow_html=True)
+
+    # --- Navigation cards --------------------------------------------------
+    render_section_heading("Fortsätt analysen", eyebrow="Nästa steg")
+    _PAGES = _pages()
+    c1, c2, c3 = st.columns(3, gap="medium")
+    with c1:
+        render_nav_card(
+            "Interaktiv beräkning", "Min Relation",
+            "Villkorad sannolikhet att en relation varar, givet hur länge den redan pågått, med scenariojämförelse.",
+            _PAGES["min_relation"], "Öppna Min Relation",
+        )
+    with c2:
+        render_nav_card(
+            "Jämförelse", "Undergrupper",
+            "Överlevnad per undergrupp med effektstorlek, konfidensintervall och log-rank-test.",
+            _PAGES["subgroup"], "Öppna Undergruppsjämförelse",
+        )
+    with c3:
+        render_nav_card(
+            "Orsaker till avslut", "Konkurrerande risker",
+            "Sannolikheten för varje typ av avslut över tid, skattad med Aalen-Johansen.",
+            _PAGES["competing_risks"], "Öppna Konkurrerande risker",
         )
 
-    fig.update_layout(
-        **get_plotly_base_layout(theme),
-        height=420,
-        margin=dict(l=20, r=20, t=24, b=20),
-        xaxis_title=SWEDISH_LABELS["axis_months"],
-        yaxis_title=SWEDISH_LABELS["axis_survival"],
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
+    # --- Limitations -------------------------------------------------------
+    render_section_heading("Metodologiska begränsningar", eyebrow="Läs innan du tolkar")
+    st.markdown(
+        """
+- **Simulerad individdata.** Varje individ är genererad av en modell. Resultaten visar hur metoderna fungerar, inte hur svenska relationer faktiskt utvecklas.
+- **Kalibrering på aggregatnivå.** Romantiska relationer är kalibrerade mot SCB:s aggregat för giftermål och skilsmässor. Arbetsplats bygger på antaganden och vänskap saknar kalibreringskälla.
+- **Modellen följer sina egna antaganden.** Data uppfyller per konstruktion modellernas antaganden, vilket ger smalare intervall och bättre träffsäkerhet än verklig data skulle ge.
+- **Fasta bakgrundsvariabler.** Kovariater mäts vid start och förändras inte över tid.
+"""
     )
-    fig.update_yaxes(range=[0, 1], gridcolor=hex_to_rgba(get_color("border", theme), 0.6))
-    render_plotly_chart_box(
-        fig,
-        caption=SWEDISH_LABELS["overview_chart_caption"],
-        filename="oversikt_kurvor",
-        theme=theme,
-    )
-
-    with st.expander(SWEDISH_LABELS["expander_chart_help_title"]):
-        st.markdown(SWEDISH_LABELS["overview_expander_chart_md"])
-
-    st.markdown(SWEDISH_LABELS["overview_summary_line"].format(n=total_n))
-
-    st.markdown(f"### {SWEDISH_LABELS['snabbval_title']}")
-    st.caption(SWEDISH_LABELS["snabbval_caption"])
-    # Two columns on first row, full-width third — avoids three cramped columns on narrow viewports
-    q1, q2 = st.columns(2)
-    with q1:
-        with st.container(border=True):
-            st.markdown(f"**{SWEDISH_LABELS['nav_min_relation']}**")
-            st.caption(SWEDISH_LABELS["quick_action_min_relation_desc"])
-            st.page_link(_PAGES["min_relation"], label=SWEDISH_LABELS["nav_min_relation"])
-    with q2:
-        with st.container(border=True):
-            st.markdown(f"**{SWEDISH_LABELS['quick_action_compare_groups']}**")
-            st.caption(SWEDISH_LABELS["quick_action_compare_groups_desc"])
-            st.page_link(_PAGES["subgroup"], label=SWEDISH_LABELS["nav_subgroup"])
-    q3_col = st.columns(1)[0]
-    with q3_col:
-        with st.container(border=True):
-            st.markdown(f"**{SWEDISH_LABELS['quick_action_competing']}**")
-            st.caption(SWEDISH_LABELS["quick_action_competing_desc"])
-            st.page_link(_PAGES["competing_risks"], label=SWEDISH_LABELS["nav_competing_risks"])
 
     with st.expander(SWEDISH_LABELS["about_project"], expanded=False):
-        st.markdown(SWEDISH_LABELS["about_project_md"])
+        st.markdown(
+            "Projektet demonstrerar tillämpad överlevnadsanalys från simulering till gränssnitt: Kaplan-Meier, "
+            "Cox-regression, konkurrerande risker, villkorad överlevnad och validering mot kända parametrar. "
+            "Metoden beskrivs i detalj i METHODOLOGY.md i projektets kodförråd."
+        )
 
-    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+    render_page_footer(
+        [SWEDISH_LABELS["data_source"]],
+        period=SIMULATED_PERIOD_NOTE,
+        observations="30 000 (10 000 per domän)",
+        model=MODEL_LABELS["km"],
+    )

@@ -34,13 +34,56 @@ DOMAIN_LABELS: dict[str, str] = {
     "vanskap": "Vänskap",
 }
 
+# Domain descriptions for selection cards and summaries (no icons or emoji).
 DOMAIN_META: dict[str, dict[str, str]] = {
-    "romantisk": {"icon": "\u2764", "desc": "Äktenskap eller samboskap"},
-    "arbetsplats": {"icon": "\u2699", "desc": "Anställning och arbetsgivare"},
-    "vanskap": {"icon": "\u2605", "desc": "Vänskapsrelationer över tid"},
+    "romantisk": {
+        "icon": "",
+        "desc": "Äktenskap eller samboskap",
+        "long": "Äktenskap och samboskap. Avslut genom skilsmässa, separation, dödsfall eller emigration.",
+        "event": "skilsmässa, separation, dödsfall eller emigration",
+        "calibration": "Kalibrerad mot SCB:s aggregat för giftermål och skilsmässor",
+    },
+    "arbetsplats": {
+        "icon": "",
+        "desc": "Anställning och arbetsgivare",
+        "long": "Anställningens varaktighet hos en arbetsgivare. Avslut genom uppsägning, pension eller avslutad visstid.",
+        "event": "uppsägning, pension, avslutad visstid eller annan avgång",
+        "calibration": "Simulerad med antaganden om svensk arbetsmarknad",
+    },
+    "vanskap": {
+        "icon": "",
+        "desc": "Vänskapsrelationer över tid",
+        "long": "Vänskapers varaktighet. Avslut genom geografisk distans, konflikt eller förändrad livssituation.",
+        "event": "distansering, konflikt eller förändrad livssituation",
+        "calibration": "Helt simulerad, ingen SCB-källa finns för kalibrering",
+    },
 }
 
-# Merged covariate labels (Swedish) — single source for forest plots, risk bars, tables
+# ---------------------------------------------------------------------------
+# Data provenance (shown in page headers, figure notes and footers)
+# ---------------------------------------------------------------------------
+PROVENANCE: dict[str, str] = {
+    "observed": "Observerad SCB-statistik",
+    "simulated": "Simulerad individdata",
+    "model": "Modellresultat",
+}
+SIMULATED_SOURCE_NOTE = (
+    "Simulerad individdata (n = 10 000 per domän) kalibrerad mot aggregerad statistik från SCB. "
+    "Ingen verklig individdata används."
+)
+SIMULATED_PERIOD_NOTE = "Simulerade kohorter med startår mellan 2010 och 2019"
+SCB_SOURCE_NOTE = "SCB Statistikdatabasen (pxweb API), hela riket"
+CONFIDENCE_LEVEL_NOTE = "95 % konfidensintervall"
+MODEL_LABELS: dict[str, str] = {
+    "km": "Kaplan-Meier (lifelines)",
+    "na": "Nelson-Aalen med kärnutjämning (lifelines)",
+    "cox": "Cox proportionell hasard (lifelines)",
+    "aj": "Aalen-Johansen kumulativ incidens",
+    "cs_cox": "Orsaksspecifik Cox",
+    "aft": "Parametriska AFT-modeller (Weibull, lognormal, loglogistisk)",
+}
+
+# Merged covariate labels (Swedish), single source for forest plots, risk bars, tables
 COVARIATE_LABELS: dict[str, str] = {
     # Romantiskt
     "age_at_marriage": "Ålder vid giftermålet",
@@ -73,17 +116,23 @@ DOMAIN_LABELS_FOR_FILTER = {
 
 
 def get_data_currency_date(project_root: Path | None = None) -> str:
-    """Return YYYY-MM-DD based on newest CSV mtime under data/simulated (fallback '—')."""
+    """Return YYYY-MM-DD based on newest CSV mtime under data/simulated (fallback 'saknas')."""
     root = project_root or Path(__file__).resolve().parents[1]
     sim_dir = root / "data" / "simulated"
     try:
         csvs = list(sim_dir.glob("*.csv"))
         if not csvs:
-            return "—"
+            return "saknas"
         latest = max(f.stat().st_mtime for f in csvs if f.is_file())
         return datetime.fromtimestamp(latest).strftime("%Y-%m-%d")
     except (OSError, ValueError):
-        return "—"
+        return "saknas"
+
+
+DISCLAIMER_SHORT = (
+    "Utbildande illustration baserad på simulerad data. Inte en validerad prognos för enskilda "
+    "personer och inte en certifierad risk- eller beslutsmodell."
+)
 
 
 def default_plotly_export_config(filename: str, height: int = 600, width: int = 1000) -> dict:

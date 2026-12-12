@@ -146,6 +146,14 @@ Run the test suite:
 pytest -q
 ```
 
+The suite includes headless smoke tests of all nine pages (Streamlit `AppTest`), design system checks (WCAG contrast, escaping, copy honesty) and parity tests that compare page numbers with the model functions.
+
+---
+
+## Interface and design system
+
+The interface follows the editorial design of Juridikverkstan: parchment canvas, serif headings, monospace statistics, a navy sidebar and sparing gold. Tokens live in `config/theme_tokens.py`, shared components in `dashboard/components/` (`layout.py`, `charts.py`, `formatting.py`) and every chart uses one Plotly theme. Each page states its data provenance (observed SCB statistics, simulated individual data or model output) and ends with a source and limitation footer. See `docs/UX_UI_MODERNIZATION_PLAN.md` and `docs/screenshots/README.md`.
+
 ---
 
 ## Methodological notes and limitations
