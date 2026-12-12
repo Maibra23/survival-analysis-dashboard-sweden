@@ -1,62 +1,86 @@
+"""Konkurrerande risker: Aalen-Johansen cumulative incidence per cause of ending.
+
+Each cause's CIF is the probability of ending by that cause before time t,
+accounting for the fact that other causes can end the relationship first.
+The probability of remaining event free is 1 minus the sum of all CIFs.
+Cause-specific Cox hazard ratios are shown as a forest plot.
+"""
+
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION, COVARIATE_LABELS
-from dashboard.components.layout import (
-    render_alert_card,
-    render_card_header,
-    render_empty_state,
-    render_error_card,
-    render_footer_note,
-    render_page_header,
-    render_plotly_chart_box,
-)
-from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
-from scripts.loader import load_all_domains
-from models.survival_models import _prepare_domain_df, get_domain_covariates
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
 
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import COVARIATE_LABELS, DOMAIN_CONFIG, MODEL_LABELS, SIMULATED_PERIOD_NOTE
+from dashboard.components.charts import DASH_CYCLE, CurveSeries, apply_chart_theme, curve_figure, forest_figure
+from dashboard.components.formatting import fmt_hr, fmt_int, fmt_interval, fmt_num, fmt_p, fmt_pct
+from dashboard.components.layout import (
+    render_chart,
+    render_empty_state,
+    render_filter_bar,
+    render_methodology_panel,
+    render_notice,
+    render_page_footer,
+    render_page_header,
+    render_section_heading,
+    render_table,
+)
+from dashboard.components.security import safe_error, safe_warning
+from dashboard.components.theme import current_theme, get_color, hex_to_rgba
 from models.competing_risks import compute_all_cifs, fit_cause_specific_cox
+from models.derived_metrics import cif_at, event_free_curve
+from models.survival_models import get_domain_covariates
 from scripts.features import engineer_features
-
+from scripts.loader import load_all_domains
 
 DOMAIN_OPTIONS = ["romantisk", "arbetsplats", "vanskap"]
 
 DOMAIN_CONTEXT_PHRASE = {
     "romantisk": "romantiska relationer",
-    "arbetsplats": "arbetsplatsrelationer",
-    "vanskap": "vänskapsrelationer",
+    "arbetsplats": "anställningar",
+    "vanskap": "vänskaper",
 }
-
 
 # Human-readable Swedish labels for simulated event_type codes (legend, tables, hover).
 CAUSE_LABELS: dict[str, str] = {
-    # Romantiskt — äktenskap
     "skilsmassa": "Skilsmässa",
     "dodsfall": "Dödsfall",
     "emigration": "Emigration",
-    # Romantiskt — samboskap
     "separation": "Separation",
     "converted_to_marriage": "Övergång till äktenskap",
-    # Arbetsplats
     "egen_uppsagning": "Egen uppsägning",
     "arbetsgivare_uppsagning": "Arbetsgivarens uppsägning",
     "pension": "Pension",
     "sjukskrivning": "Sjukskrivning",
     "foraldraledighet": "Föräldraledighet",
     "visstid_utgang": "Visstidsanställning upphör",
-    # Vänskap
     "distance_drift": "Geografisk distansering",
     "conflict": "Konflikt",
     "life_transition": "Livssituationsförändring",
-    # Censur (om den skulle visas)
     "censored": "Censurerad",
+}
+
+CAUSE_DEFINITIONS: dict[str, str] = {
+    "skilsmassa": "Äktenskapet upplöses genom skilsmässa.",
+    "dodsfall": "Relationen upphör genom att en partner avlider.",
+    "emigration": "En partner flyttar från Sverige och relationen upphör i registret.",
+    "separation": "Samboförhållandet upphör genom separation.",
+    "converted_to_marriage": "Samboparet gifter sig. Samboskapet slutar, men relationen fortsätter som äktenskap.",
+    "egen_uppsagning": "Den anställda säger själv upp sig.",
+    "arbetsgivare_uppsagning": "Arbetsgivaren avslutar anställningen.",
+    "pension": "Anställningen avslutas vid pensionering.",
+    "sjukskrivning": "Anställningen avslutas efter långvarig sjukfrånvaro.",
+    "foraldraledighet": "Anställningen avslutas i samband med föräldraledighet.",
+    "visstid_utgang": "En tidsbegränsad anställning når sitt slutdatum.",
+    "distance_drift": "Kontakten upphör efter att vännerna flyttat isär.",
+    "conflict": "Vänskapen upphör efter en konflikt.",
+    "life_transition": "Vänskapen upphör vid en förändrad livssituation, till exempel nytt jobb eller familj.",
 }
 
 
@@ -80,34 +104,26 @@ def _load_all() -> pd.DataFrame:
 def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.DataFrame:
     """Map engineered feature columns to canonical covariate names.
 
-    This mirrors the logic in survival_models._prepare_domain_df to ensure
-    competing risks analysis uses the same canonical column names.
+    Mirrors survival_models._prepare_domain_df so the competing risks analysis
+    uses the same canonical column names.
     """
-    import pandas as pd
-
     result = pd.DataFrame()
     result["duration_months"] = enriched_df["duration_months"]
     result["event_type"] = enriched_df["event_type"]
 
     if domain == "romantisk":
         result["age_at_marriage"] = enriched_df["age_at_marriage"]
-
         if "education_mismatch" in enriched_df.columns:
             result["education_mismatch"] = enriched_df["education_mismatch"].astype(int)
         else:
             result["education_mismatch"] = (enriched_df["income_ratio"] < 0.67).astype(int)
-
         result["has_children"] = enriched_df["has_children"]
         result["same_sex_couple"] = enriched_df["same_sex_couple"]
         result["foreign_born_either"] = enriched_df["foreign_born_either"]
-
-        # region_storstadsomrade from dummy
         if "region_type_storstadsomrade" in enriched_df.columns:
             result["region_storstadsomrade"] = enriched_df["region_type_storstadsomrade"]
         else:
             result["region_storstadsomrade"] = 0
-
-        # marriage_order_2plus derived from marriage_order
         result["marriage_order_2plus"] = (enriched_df["marriage_order"] >= 2).astype(int)
 
     elif domain == "arbetsplats":
@@ -115,9 +131,7 @@ def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.D
             result["sector_privat"] = enriched_df["sector_privat"]
         else:
             result["sector_privat"] = 0
-
         result["age_at_start"] = enriched_df["age_at_start"]
-
         hogskola_kort = enriched_df.get("education_level_hogskola_kort", 0)
         hogskola_lang = enriched_df.get("education_level_hogskola_lang", 0)
         if isinstance(hogskola_kort, int):
@@ -125,14 +139,11 @@ def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.D
         if isinstance(hogskola_lang, int):
             hogskola_lang = pd.Series([hogskola_lang] * len(enriched_df))
         result["education_hogskola"] = ((hogskola_kort == 1) | (hogskola_lang == 1)).astype(int)
-
         if "company_size_storforetag" in enriched_df.columns:
             result["company_storforetag"] = enriched_df["company_size_storforetag"]
         else:
             result["company_storforetag"] = 0
-
         result["foreign_born"] = enriched_df["foreign_born"]
-
         if "contract_type_visstid" in enriched_df.columns:
             result["contract_visstid"] = enriched_df["contract_type_visstid"]
         else:
@@ -146,14 +157,11 @@ def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.D
         if isinstance(samma_lan, int):
             samma_lan = pd.Series([samma_lan] * len(enriched_df))
         result["geographic_annat_lan"] = (1 - samma_kommun - samma_lan).clip(lower=0).astype(int)
-
         result["contact_frequency"] = enriched_df["contact_frequency"]
-
         if "friendship_origin_foreningsliv" in enriched_df.columns:
             result["origin_foreningsliv"] = enriched_df["friendship_origin_foreningsliv"]
         else:
             result["origin_foreningsliv"] = 0
-
         result["age_at_formation"] = enriched_df["age_at_formation"]
 
     return result.reset_index(drop=True)
@@ -163,350 +171,289 @@ def _map_to_canonical_covariates(enriched_df: pd.DataFrame, domain: str) -> pd.D
 def _prepare_competing_risks_df(domain: str) -> pd.DataFrame:
     df_all = _load_all()
     df_raw = _filter_domain_raw(df_all, domain).reset_index(drop=True)
-
     if len(df_raw) == 0:
         raise ValueError(f"Inga rader hittades för domän '{domain}'")
     if "event_type" not in df_raw.columns:
         raise ValueError("Kolumnen 'event_type' saknas i datan")
-
-    # Get the canonical covariates as used across the dashboard.
     covariates = get_domain_covariates(domain)
-
-    # Engineer features on the same raw subset to ensure event_type remains available.
     enriched_df, _ = engineer_features(df_raw)
-
-    # Map to canonical covariate names (same logic as _prepare_domain_df)
     result = _map_to_canonical_covariates(enriched_df, domain)
-
-    # Verify all needed columns exist
     needed = ["duration_months", "event_type"] + list(covariates)
     missing = [c for c in needed if c not in result.columns]
     if missing:
         raise ValueError(f"Saknade kolumner efter feature engineering: {missing}")
-
     result = result[needed].copy()
-
-    # Basic sanity: durations must be finite and non-negative
     result = result.replace([np.inf, -np.inf], np.nan).dropna(subset=["duration_months", "event_type"])
     result = result[result["duration_months"] >= 0]
     if len(result) == 0:
         raise ValueError("Data saknar giltiga varaktigheter efter rensning.")
-
     return result.reset_index(drop=True)
+
+
+@st.cache_data(show_spinner="Beräknar kumulativa incidenser...")
+def _cifs(domain: str) -> dict:
+    return compute_all_cifs(_prepare_competing_risks_df(domain), "duration_months", "event_type")
+
+
+@st.cache_resource(show_spinner="Anpassar orsaksspecifik modell...")
+def _cause_cox(domain: str, cause: str):
+    return fit_cause_specific_cox(
+        df=_prepare_competing_risks_df(domain), duration_col="duration_months", event_type_col="event_type",
+        covariate_cols=get_domain_covariates(domain), cause=cause,
+    )
 
 
 def _cif_at_months(cif_df: pd.DataFrame, months: float) -> float:
     if cif_df is None or len(cif_df) == 0:
         return float("nan")
-    x = np.asarray(cif_df["time"].values, dtype=float)
-    y = np.asarray(cif_df["cumulative_incidence"].values, dtype=float)
-    if len(x) == 0:
-        return float("nan")
-    # Guard: times may not be strictly increasing if upstream changes; sort defensively.
-    order = np.argsort(x)
-    x = x[order]
-    y = y[order]
-    return float(np.interp(months, x, y, left=y[0], right=y[-1]))
+    return cif_at(cif_df, months)["cumulative_incidence"]
 
 
 def _cause_display_name(cause: str) -> str:
     key = str(cause).strip()
     if key in CAUSE_LABELS:
         return CAUSE_LABELS[key]
-    # Fallback: readable token if a new cause is added in simulation without a label yet.
     return key.replace("_", " ")
 
 
 def _cause_palette(theme: str) -> list[str]:
-    # Avoid hardcoded hex: use theme tokens that already exist.
-    # For competing causes we cycle through a small stable set.
-    return [
-        get_color("romantic", theme),
-        get_color("workplace", theme),
-        get_color("friendship", theme),
-        get_color("accent", theme),
-        get_color("success_text", theme),
-        get_color("info_text", theme),
-        get_color("danger_text", theme),
-        get_color("text_secondary", theme),
-    ]
+    tokens = ["romantic", "series_extra_1", "workplace", "series_extra_2", "friendship", "series_extra_3", "series_neutral"]
+    return [get_color(t, theme) for t in tokens]
+
+
+def _composition_bar(values: list, labels: list, colors: list, theme: str, months: int) -> go.Figure:
+    fig = go.Figure()
+    for i, (v, lbl, c) in enumerate(zip(values, labels, colors)):
+        last = i == len(values) - 1
+        fig.add_trace(
+            go.Bar(x=[v], y=[""], orientation="h", name=lbl, marker_color=c, hovertemplate=f"{lbl}: %{{x:.1%}}<extra></extra>",
+                   text=[fmt_pct(v)] if v >= 0.06 else None, textposition="inside", insidetextanchor="middle",
+                   textfont={"color": get_color("text_primary", theme) if last else "white", "size": 12})
+        )
+    apply_chart_theme(fig, theme, height=170, legend="top", margin={"l": 8, "r": 8, "t": 56, "b": 36},
+                      x_title=f"Fördelning vid {months} månader")
+    fig.update_layout(barmode="stack", bargap=0.2, legend_traceorder="normal")
+    fig.update_xaxes(range=[0, 1], tickformat=".0%")
+    fig.update_yaxes(showticklabels=False, showline=False, ticks="")
+    return fig
 
 
 def render() -> None:
-    theme = st.session_state.get("theme", "light")
+    theme = current_theme()
     render_page_header(
-        eyebrow=SWEDISH_LABELS["eyebrow_competing"],
+        eyebrow="Analys · Konkurrerande risker",
         title=SWEDISH_LABELS["nav_competing_risks"],
-        subtitle=SWEDISH_LABELS["competing_lead"],
+        subtitle=(
+            "En relation kan avslutas på flera sätt, och det som inträffar först utesluter de andra. "
+            "Kumulativ incidens anger sannolikheten att ha avslutats av en viss orsak före en given tid."
+        ),
+        provenance=("simulated", "model"),
+        meta_chips=("Aalen-Johansen", "Orsaksspecifik Cox", "95 % KI"),
     )
 
-    domain = st.selectbox(SWEDISH_LABELS["select_domain"], DOMAIN_OPTIONS)
+    c1, c2 = render_filter_bar([2, 3])
+    with c1:
+        domain = st.selectbox(SWEDISH_LABELS["select_domain"], DOMAIN_OPTIONS,
+                              format_func=lambda d: DOMAIN_CONFIG[d]["label"], key="cr_domain")
+    with c2:
+        time_point = st.slider(
+            "Vald tidpunkt (månader)", min_value=6, max_value=240, value=60, step=6, key="cr_time_point",
+            help="Styr sammanfattningen och fördelningen nedan.",
+        )
 
     try:
         df = _prepare_competing_risks_df(domain)
+        cifs = _cifs(domain)
     except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["error_competing_prepare"],
-            e,
-            context="competing_risks.prepare_data",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
-
-    # --- Visual 9/Stacked CIF chart ---
-    try:
-        with st.spinner("Beräknar kumulativa incidenser..."):
-            cifs = compute_all_cifs(df, "duration_months", "event_type")
-    except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["error_competing_cifs"],
-            e,
-            context="competing_risks.compute_cifs",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        safe_error(SWEDISH_LABELS["error_competing_prepare"], e, context="competing_risks.prepare_data")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
     if not cifs:
-        render_empty_state(
-            SWEDISH_LABELS["competing_empty_causes_title"],
-            SWEDISH_LABELS["competing_empty_causes_guidance"],
-        )
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        render_empty_state(SWEDISH_LABELS["competing_empty_causes_title"], SWEDISH_LABELS["competing_empty_causes_guidance"])
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
-
-    render_card_header(
-        SWEDISH_LABELS["competing_cif_card_title"],
-        SWEDISH_LABELS["competing_cif_card_sub"],
-        SWEDISH_LABELS["competing_cif_tag"],
-    )
-    fig = go.Figure()
 
     causes = sorted(list(cifs.keys()), key=str)
     palette = _cause_palette(theme)
-    ci_opacity = 0.22 if theme == "dark" else 0.16
+    color_of = {c: palette[i % len(palette)] for i, c in enumerate(causes)}
+    dash_of = {c: DASH_CYCLE[i % len(DASH_CYCLE)] for i, c in enumerate(causes)}
 
-    for i, cause in enumerate(causes):
-        cif_df = cifs[cause]
-        color = palette[i % len(palette)]
+    # --- Event definitions -------------------------------------------------
+    counts = df["event_type"].value_counts()
+    n_total = len(df)
+    n_events = int((df["event_type"] != "censored").sum())
+    def_rows = [
+        {
+            "Orsak": _cause_display_name(c),
+            "Definition": CAUSE_DEFINITIONS.get(c, "Händelsetyp i den simulerade datan."),
+            "Händelser": fmt_int(counts.get(c, 0)),
+            "Andel av händelser": fmt_pct(counts.get(c, 0) / n_events if n_events else np.nan, 1),
+        }
+        for c in causes
+    ]
+    with st.expander(f"Händelsedefinitioner ({len(causes)} orsaker, {fmt_int(n_events)} händelser, {fmt_int(n_total - n_events)} censurerade)"):
+        render_table(pd.DataFrame(def_rows), numeric_cols=["Händelser", "Andel av händelser"],
+                     swatches={_cause_display_name(c): color_of[c] for c in causes}, swatch_col="Orsak")
 
-        fig.add_trace(
-            go.Scatter(
-                x=cif_df["time"],
-                y=cif_df["cumulative_incidence"],
-                mode="lines",
-                name=_cause_display_name(cause),
-                stackgroup="one",
-                line={"color": color, "width": 1.5},
-                fillcolor=hex_to_rgba(color, ci_opacity),
-                hovertemplate=(
-                    "Orsak: %{fullData.name}<br>"
-                    "Tid: %{x:.0f} mån<br>"
-                    "CIF: %{y:.3f}<extra></extra>"
-                ),
-            )
+    # --- Main CIF figure ---------------------------------------------------
+    show_free = st.toggle("Visa sannolikhet att vara händelsefri", value=False, key="cr_show_free")
+    series = [
+        CurveSeries(
+            _cause_display_name(c), cifs[c]["time"].values, cifs[c]["cumulative_incidence"].values, color_of[c],
+            lower=cifs[c]["ci_lower"].values, upper=cifs[c]["ci_upper"].values, dash=dash_of[c], shape="hv",
         )
-
-    fig.update_layout(
-        **get_plotly_base_layout(theme),
-        xaxis_title=SWEDISH_LABELS["survival_axis_time"],
-        yaxis_title=SWEDISH_LABELS["competing_axis_cif_y"],
-        yaxis_range=[0, 1.05],
-        height=480,
-        margin={"l": 50, "r": 20, "t": 24, "b": 50},
-        legend={"x": 0.65, "y": 0.95, "font": {"size": 11}, "bgcolor": "rgba(0,0,0,0)"},
-    )
-
-    render_plotly_chart_box(
+        for c in causes
+    ]
+    grid = np.linspace(0, 240, 241)
+    free = event_free_curve(cifs, grid)
+    if show_free:
+        series.append(CurveSeries("Händelsefri (ingen orsak)", free["time"].values, free["event_free"].values,
+                                  get_color("text_primary", theme), dash="solid", width=1.6))
+    fig = curve_figure(series, theme, height=480, x_title="Tid sedan relationens start (månader)",
+                       y_title="Kumulativ incidens", y_range=[0, 1.02 if show_free else None] if show_free else None,
+                       x_range=[0, 240])
+    if not show_free:
+        fig.update_yaxes(rangemode="tozero")
+    fig.add_vline(x=time_point, line_dash="dot", line_color=get_color("text_tertiary", theme), line_width=1)
+    render_chart(
         fig,
-        caption=SWEDISH_LABELS["competing_cif_caption"],
+        title=f"Kumulativ incidens per orsak, {DOMAIN_CONFIG[domain]['label'].lower()}",
+        subtitle="Varje kurva är sannolikheten att ha avslutats av just den orsaken före tiden t. Skuggat band: 95 % KI.",
+        note="Summan av alla kurvor plus sannolikheten att vara händelsefri är 1 vid varje tidpunkt.",
+        source="simulerad individdata, egna beräkningar",
         filename="kumulativ_incidens",
-        theme=theme,
+        key=f"cr_cif_{theme}_{domain}_{show_free}_{time_point}",
     )
 
-    with st.expander(SWEDISH_LABELS["competing_expander_what_cif"]):
-        st.markdown(SWEDISH_LABELS["competing_expander_cif_md"])
-
-    # --- Visual 7: CIF summary table ---
-    st.subheader(SWEDISH_LABELS["summary_heading"])
-
-    # Time point selector
-    time_point = st.slider(
-        SWEDISH_LABELS["competing_slider_cif_time"],
-        min_value=6,
-        max_value=240,
-        value=60,
-        step=6,
-        help=SWEDISH_LABELS["competing_slider_cif_help"],
-        key="cr_time_point",
-    )
-    time_point_years = time_point / 12
-
-    rows = []
-    for cause in causes:
-        cif_df = cifs[cause]
-        cif_val = _cif_at_months(cif_df, float(time_point))
-        rows.append(
-            {
-                SWEDISH_LABELS["col_cause"]: _cause_display_name(cause),
-                SWEDISH_LABELS["competing_cif_col_fmt"].format(
-                    y=time_point_years, m=time_point
-                ): f"{cif_val:.1%}" if np.isfinite(cif_val) else "—",
-            }
-        )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-    # CSV download
-    csv_data = pd.DataFrame(rows).to_csv(index=False).encode("utf-8")
-    st.download_button(
-        SWEDISH_LABELS["download_csv"],
-        csv_data,
-        file_name=SWEDISH_LABELS["competing_download_cif"],
-        mime="text/csv",
-    )
-
-    # --- Visual 9 explanatory note (exact text requested) ---
-    render_alert_card(
+    render_notice(
         "info",
-        SWEDISH_LABELS["competing_alert_info_title"],
-        SWEDISH_LABELS["competing_alert_info_body"],
+        "En Kaplan-Meier-kurva per orsak, där övriga orsaker behandlas som censurering, överskattar sannolikheten "
+        "för orsaken, eftersom den räknar som om de andra orsakerna inte kunde inträffa. Kumulativ incidens undviker det.",
+        title="Skillnad mot orsaksspecifik Kaplan-Meier",
     )
 
-    # --- Visual 8: Cause-specific hazard ratios ---
-    st.subheader(SWEDISH_LABELS["competing_hr_subheader"])
-    cause_options = causes
-    selected_cause = st.selectbox(SWEDISH_LABELS["competing_select_cause"], cause_options)
+    # --- Selected time summary --------------------------------------------
+    render_section_heading(
+        f"Läget efter {time_point} månader ({fmt_num(time_point / 12, 1)} år)",
+        "Sannolikhet för varje orsak och för att relationen fortfarande pågår.",
+        eyebrow="Vald tidpunkt",
+    )
+    at_rows, values, labels, colors = [], [], [], []
+    for c in causes:
+        r = cif_at(cifs[c], float(time_point))
+        at_rows.append({"cause": c, **r})
+        values.append(r["cumulative_incidence"])
+        labels.append(_cause_display_name(c))
+        colors.append(color_of[c])
+    free_t = float(1.0 - sum(values))
+    values.append(max(free_t, 0.0))
+    labels.append("Händelsefri")
+    colors.append(hex_to_rgba(get_color("text_tertiary", theme), 0.35))
+    render_chart(_composition_bar(values, labels, colors, theme, time_point), filename="fordelning_vald_tidpunkt",
+                 key=f"cr_bar_{theme}_{domain}_{time_point}")
+    tbl = pd.DataFrame(
+        {
+            SWEDISH_LABELS["col_cause"]: [_cause_display_name(r["cause"]) for r in at_rows] + ["Händelsefri"],
+            "Sannolikhet": [fmt_pct(r["cumulative_incidence"], 1) for r in at_rows] + [fmt_pct(free_t, 1)],
+            "95 % KI": [fmt_interval(r["ci_lower"], r["ci_upper"], kind="pct", decimals=1) for r in at_rows] + ["ej beräknat"],
+        }
+    )
+    export = pd.DataFrame(at_rows).assign(time_months=time_point)
+    render_table(
+        tbl, numeric_cols=["Sannolikhet", "95 % KI"], caption=f"Kumulativ incidens vid {time_point} månader",
+        note="Händelsefri beräknas som 1 minus summan av orsakernas kumulativa incidens. Intervallen är punktvisa och linjära (normalapproximation).",
+        swatches={**{_cause_display_name(c): color_of[c] for c in causes}}, swatch_col=SWEDISH_LABELS["col_cause"],
+        download_name=SWEDISH_LABELS["competing_download_cif"], download_df=export,
+    )
 
-    covariates = get_domain_covariates(domain)
-
+    # --- Cause-specific hazard ratios -------------------------------------
+    render_section_heading(
+        "Riskfaktorer per orsak",
+        "Orsaksspecifika riskkvoter från en Cox-modell där övriga orsaker behandlas som censurering.",
+        eyebrow="Orsaksspecifik Cox",
+    )
+    by_freq = sorted(causes, key=lambda c: -int(counts.get(c, 0)))
+    selected_cause = st.selectbox(SWEDISH_LABELS["competing_select_cause"], by_freq, format_func=_cause_display_name,
+                                  key=f"cr_cause_{domain}", help="Sorterat efter antal händelser.")
     try:
-        with st.spinner("Anpassar orsaksspecifik modell..."):
-            cox = fit_cause_specific_cox(
-                df=df,
-                duration_col="duration_months",
-                event_type_col="event_type",
-                covariate_cols=covariates,
-                cause=selected_cause,
-            )
+        cox = _cause_cox(domain, selected_cause)
     except Exception as e:
-        safe_warning(
-            SWEDISH_LABELS["warning_cox_cause"],
-            e,
-            context="competing_risks.fit_cause_specific_cox",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        safe_warning(SWEDISH_LABELS["warning_cox_cause"], e, context="competing_risks.fit_cause_specific_cox")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
     summary = cox.summary.copy()
     if "exp(coef)" not in summary.columns:
-        render_error_card(
-            SWEDISH_LABELS["error_load_failed"],
-            SWEDISH_LABELS["error_cox_column"],
-        )
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        render_notice("danger", SWEDISH_LABELS["error_cox_column"])
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
+    hr_df = pd.DataFrame(
+        {
+            "covariate": summary.index.astype(str),
+            "hr": summary["exp(coef)"].astype(float).values,
+            "lo": summary["exp(coef) lower 95%"].astype(float).values,
+            "hi": summary["exp(coef) upper 95%"].astype(float).values,
+            "p": summary["p"].astype(float).values,
+        }
+    ).replace([np.inf, -np.inf], np.nan).dropna(subset=["hr"])
+    hr_df["label"] = hr_df["covariate"].map(lambda c: COVARIATE_LABELS.get(c, c))
+    # Degenerate estimates (a covariate that never co-occurs with the cause) have no usable interval.
+    hr_df["estimable"] = (hr_df["hr"] > 1e-3) & (hr_df["hr"] < 1e3) & np.isfinite(hr_df["lo"]) & np.isfinite(hr_df["hi"]) & (hr_df["hi"] / hr_df["lo"].clip(lower=1e-12) < 1e4)
+    hr_df = hr_df.assign(_abs=np.abs(np.log(hr_df["hr"].clip(lower=1e-12)))).sort_values("_abs", ascending=False).drop(columns="_abs")
 
-    hr_series = summary["exp(coef)"].astype(float)
-    hr_df = (
-        pd.DataFrame(
+    fl, fr = st.columns([1, 1], gap="large")
+    with fl:
+        plot_df = hr_df[hr_df["estimable"]]
+        fig_hr = forest_figure(plot_df["label"], plot_df["hr"], plot_df["lo"], plot_df["hi"], theme,
+                               x_title="Orsaksspecifik riskkvot (log-skala)", color=color_of[selected_cause])
+        render_chart(
+            fig_hr, title=f"Riskkvoter för {_cause_display_name(selected_cause).lower()}",
+            note="Riskkvot över 1: högre risk för just denna orsak. Under 1: lägre. Linjen vid 1 betyder ingen skillnad.",
+            filename="orsaksspecifik_hr", key=f"cr_hr_{theme}_{domain}_{selected_cause}",
+        )
+    with fr:
+        tbl = pd.DataFrame(
             {
-                "covariate": hr_series.index.astype(str),
-                "hr": hr_series.values,
+                "Faktor": hr_df["label"],
+                "Riskkvot": [fmt_hr(v) if ok else "ej skattbar" for v, ok in zip(hr_df["hr"], hr_df["estimable"])],
+                "95 % KI": [fmt_interval(a, b) if ok else "ej skattbar" for a, b, ok in zip(hr_df["lo"], hr_df["hi"], hr_df["estimable"])],
+                "p": [fmt_p(v) for v in hr_df["p"]],
             }
         )
-        .replace([np.inf, -np.inf], np.nan)
-        .dropna(subset=["hr"])
+        n_bad = int((~hr_df["estimable"]).sum())
+        render_table(tbl, numeric_cols=["Riskkvot", "95 % KI", "p"], caption="Orsaksspecifika riskkvoter",
+                     note=("Ej skattbar: kovariaten förekommer i praktiken inte tillsammans med orsaken, så riskkvoten saknar "
+                           "meningsfullt intervall och visas inte i diagrammet.") if n_bad else "",
+                     download_name=f"orsaksspecifik_hr_{selected_cause}.csv", download_df=hr_df)
+    st.caption(
+        f"En orsaksspecifik riskkvot beskriver effekten på risken för {_cause_display_name(selected_cause).lower()} bland "
+        f"{DOMAIN_CONTEXT_PHRASE[domain]} som ännu inte avslutats. Den kan inte direkt översättas till kumulativ incidens, "
+        "eftersom faktorn också kan påverka de konkurrerande orsakerna."
     )
 
-    # Use log scale for symmetric left/right bars around 0.
-    hr_df["log_hr"] = np.log(hr_df["hr"].clip(lower=1e-12))
-    hr_df["label"] = hr_df["covariate"].map(lambda c: COVARIATE_LABELS.get(c, c))
+    render_methodology_panel(
+        "Metod och tolkning",
+        """
+**Aalen-Johansen.** Kumulativ incidens för orsak k vid tiden t är summan över händelsetider av
+sannolikheten att fortfarande vara händelsefri strax före tiden, multiplicerad med den orsaksspecifika
+risken vid tiden. Den totala överlevnaden skattas med Kaplan-Meier där alla orsaker räknas som händelser.
 
-    hr_df = hr_df.sort_values("log_hr", ascending=True).reset_index(drop=True)
+**Konfidensintervall** bygger på en variansapproximation och linjära gränser (normalapproximation),
+avgränsade till värden mellan 0 och 1.
 
-    pos_color = get_color("danger_text", theme)
-    neg_color = get_color("success_text", theme)
-    bar_colors = [pos_color if v > 0 else neg_color for v in hr_df["log_hr"].values]
+**Orsaksspecifik Cox** skattar effekten på risken för en orsak bland dem som fortfarande är i risk.
+Det är rätt mått för etiologiska frågor (vad driver orsaken), medan kumulativ incidens svarar på frågor
+om sannolikhet (hur många avslutas av orsaken).
 
-    render_card_header(
-        SWEDISH_LABELS["competing_hr_card_title"],
-        SWEDISH_LABELS["competing_hr_card_sub"],
-        SWEDISH_LABELS["competing_hr_tag"],
-    )
-    fig_hr = go.Figure()
-    fig_hr.add_trace(
-        go.Bar(
-            x=hr_df["log_hr"],
-            y=hr_df["label"],
-            orientation="h",
-            marker_color=bar_colors,
-            text=[f"RK={v:.2f}" for v in hr_df["hr"].values],
-            textposition="outside",
-            hovertemplate="%{y}<br>RK=%{customdata:.3f}<extra></extra>",
-            customdata=hr_df["hr"],
-        )
+**Händelsedefinitioner** kommer från simuleringen. Övergång från samboskap till äktenskap räknas som ett
+avslut av samboskapet trots att relationen fortsätter. Data är simulerade.
+""",
     )
 
-    # Referenslinje vid RK=1 (log(RK)=0)
-    fig_hr.add_vline(
-        x=0,
-        line_dash="dot",
-        line_color=get_color("text_tertiary", theme),
-        opacity=0.7,
+    render_page_footer(
+        [SWEDISH_LABELS["data_source"]],
+        period=SIMULATED_PERIOD_NOTE,
+        observations=f"{fmt_int(n_total)} relationer, {fmt_int(n_events)} händelser",
+        model=f"{MODEL_LABELS['aj']}; {MODEL_LABELS['cs_cox']}",
     )
-
-    fig_hr.update_layout(
-        **get_plotly_base_layout(theme),
-        xaxis_title=SWEDISH_LABELS["competing_hr_axis_x"],
-        yaxis_title="",
-        height=max(380, 28 * len(hr_df)),
-        margin={"l": 140, "r": 30, "t": 24, "b": 50},
-        showlegend=False,
-    )
-
-    render_plotly_chart_box(
-        fig_hr,
-        caption=SWEDISH_LABELS["competing_hr_caption"],
-        filename="orsaksspecifik_hr",
-        theme=theme,
-    )
-
-    with st.expander(SWEDISH_LABELS["competing_expander_what_hr"]):
-        st.markdown(SWEDISH_LABELS["competing_expander_hr_md"])
-
-    cause_label = _cause_display_name(selected_cause)
-    domain_phrase = DOMAIN_CONTEXT_PHRASE.get(domain, domain)
-    if len(hr_df) == 0:
-        render_alert_card(
-            "warning",
-            "Inga riskkvoter",
-            "Inga riskkvoter kunde visas för denna orsak.",
-        )
-    elif len(hr_df) == 1:
-        row = hr_df.iloc[0]
-        render_alert_card(
-            "info",
-            "Exempel",
-            f"För orsaken {cause_label} bland {domain_phrase} visar enbart faktorn {row['label']} en riskkvot RK = {row['hr']:.2f} (jämfört med referensnivån för den faktorn).",
-        )
-    else:
-        idx_max = hr_df["hr"].idxmax()
-        idx_min = hr_df["hr"].idxmin()
-        risk_row = hr_df.loc[idx_max]
-        prot_row = hr_df.loc[idx_min]
-        if idx_max == idx_min:
-            render_alert_card(
-                "info",
-                "Exempel",
-                f"För orsaken {cause_label} bland {domain_phrase} har alla faktorer samma skattade RK i denna körning (RK = {risk_row['hr']:.2f} för {risk_row['label']}).",
-            )
-        else:
-            render_alert_card(
-                "info",
-                "Exempel",
-                f"För orsaken {cause_label} bland {domain_phrase} ökar {risk_row['label']} (RK = {risk_row['hr']:.2f}) risken mest jämfört med referens, medan {prot_row['label']} (RK = {prot_row['hr']:.2f}) är mest skyddande i denna jämförelse.",
-            )
-
-    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
