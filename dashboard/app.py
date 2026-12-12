@@ -16,15 +16,14 @@ sys.path.insert(0, str(_ROOT))
 import streamlit as st
 
 from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION, get_data_currency_date
-from dashboard.components.layout import render_trust_footer
+from config.ui_constants import APP_VERSION, METHODOLOGY_URL, get_data_currency_date
 from dashboard.components.theme import apply_theme, ensure_theme, render_theme_toggle
 
 st.set_page_config(
-    page_title="Överlevnadsanalys | Svenska Relationer",
+    page_title="Relationsöverlevnad i Sverige | Överlevnadsanalys",
     layout="wide",
     page_icon=None,
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 theme = ensure_theme()
@@ -80,53 +79,48 @@ def _build_navigation() -> tuple[list[st.Page], list[tuple[str, list[tuple[st.Pa
 
 
 all_pages, sidebar_sections = _build_navigation()
+# The router is hidden; the sidebar below is the app's only navigation.
+nav = st.navigation(all_pages, position="hidden")
 
-_data_date = get_data_currency_date(_ROOT)
 _ver = APP_VERSION.strip()
 if _ver and not _ver.startswith("v"):
     _ver = f"v{_ver}"
 
 with st.sidebar:
     st.markdown(
-        f"""
-        <div class="brand-mark">
-          <div class="brand-mark-inner">
-            <p class="brand-title">{SWEDISH_LABELS["brand_subtitle"]}</p>
-          </div>
-        </div>
-        """,
+        '<div class="sa-brand"><p class="sa-brand-name">Relationsöverlevnad</p>'
+        f'<p class="sa-brand-sub">{html.escape(SWEDISH_LABELS["brand_subtitle"])}</p></div>',
         unsafe_allow_html=True,
     )
-    render_theme_toggle()
     for i, (section_key, section_links) in enumerate(sidebar_sections):
-        label_cls = "sidebar-nav-section-label"
-        if i == 0:
-            label_cls += " sidebar-nav-section-label--first"
+        cls = "sa-nav-group is-first" if i == 0 else "sa-nav-group"
         st.markdown(
-            f'<p class="{label_cls}">{html.escape(SWEDISH_LABELS[section_key])}</p>',
+            f'<p class="{cls}">{html.escape(SWEDISH_LABELS[section_key])}</p>',
             unsafe_allow_html=True,
         )
         for page, label in section_links:
-            st.page_link(page, label=label)
+            if page.title == nav.title:
+                st.markdown(
+                    f'<div class="sa-nav-active" aria-current="page">{html.escape(label)}</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.page_link(page, label=label)
 
-nav = st.navigation(all_pages)
+    st.markdown('<div style="height:20px"></div>', unsafe_allow_html=True)
+    render_theme_toggle()
 
-with st.sidebar:
     st.markdown(
         f"""
-        <div class="sidebar-footer">
-          <div>{SWEDISH_LABELS["sidebar_trust_data_date"]} <strong>{_data_date}</strong></div>
-          <div>{SWEDISH_LABELS["sidebar_trust_session"]}</div>
-          <div>{SWEDISH_LABELS["sidebar_trust_version"]} {_ver}</div>
-          <div style="margin-top:8px;">{SWEDISH_LABELS["data_source"]}</div>
-          <div>{SWEDISH_LABELS["data_coverage"]}</div>
-          <div style="margin-top:10px;">
-            <a href="https://survival-analysis-dashboard-se-2tafuz3ct2njmjosu7h2x.streamlit.app/" target="_blank" rel="noopener noreferrer">Liveversion (Streamlit Cloud)</a>
-          </div>
-        </div>
+        <dl class="sa-side-meta">
+          <dt>Data</dt><dd>Simulerad individdata, 30 000 relationer, kalibrerad mot aggregerad SCB-statistik</dd>
+          <dt>Observerad statistik</dt><dd>SCB Statistikdatabasen, hela riket</dd>
+          <dt>Datafiler, tidsstämpel</dt><dd>{html.escape(get_data_currency_date(_ROOT))}</dd>
+          <dt>Version</dt><dd>{html.escape(_ver)}</dd>
+          <dt>Metod</dt><dd><a href="{html.escape(METHODOLOGY_URL, quote=True)}" target="_blank" rel="noopener noreferrer">Metod och begränsningar<span class="sr-only"> (öppnas i ny flik)</span></a></dd>
+        </dl>
         """,
         unsafe_allow_html=True,
     )
 
 nav.run()
-render_trust_footer()

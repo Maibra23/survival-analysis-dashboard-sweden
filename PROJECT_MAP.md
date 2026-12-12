@@ -102,7 +102,11 @@ graph TB
 
 | File | Status | Lines |
 |------|--------|-------|
-| dashboard/components/theme.py | DONE | ~180 |
+| dashboard/components/theme.py | DONE | ~560 (tokens as CSS variables, Plotly base layout) |
+| dashboard/components/layout.py | DONE | ~520 (shared page components) |
+| dashboard/components/charts.py | DONE | ~430 (Plotly theme, KM with risk table, forest plot) |
+| dashboard/components/formatting.py | DONE | ~110 (Swedish number formatting) |
+| models/derived_metrics.py | DONE | ~330 (display summaries from fitted estimators) |
 | dashboard/app.py | DONE | ~65 |
 | dashboard/pages/overview.py | DONE | ~161 |
 | dashboard/pages/min_relation.py | DONE | ~641 |
@@ -122,6 +126,11 @@ graph TB
 | tests/test_simulation.py | DONE | 22 tests |
 | tests/test_models.py | DONE | 27 tests |
 | tests/test_theme.py | DONE | 22 tests |
+| tests/test_security.py | DONE | 7 tests |
+| tests/test_ui_design_system.py | DONE | design system, contrast, escaping |
+| tests/test_derived_metrics.py | DONE | derived summaries vs lifelines |
+| tests/test_presentation_parity.py | DONE | page numbers vs model functions |
+| tests/test_app_routes.py | DONE | all nine routes, light and dark |
 
 ## Deployment
 
@@ -132,4 +141,4 @@ graph TB
 
 - **DONE**: 24 files
 - **STUB**: 0 files
-- **Total Tests**: 88 passing tests across 4 test modules
+- **Total Tests**: 210 passing tests across 9 test modules

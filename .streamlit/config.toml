@@ -1,12 +1,44 @@
 [theme]
-primaryColor = "#1B4F72"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F0F4F8"
-textColor = "#1B2A4A"
-font = "sans serif"
+# Palette: docs/UX_UI_MODERNIZATION_PLAN.md section 2.1 (Juridikverkstan reference).
+# Native widgets read these values, so buttons, sliders, alerts and focus rings
+# follow the design system without CSS overrides. Dark mode is applied on top by
+# dashboard/components/theme.py when the user switches theme in the sidebar.
+base = "light"
+primaryColor = "#2C5F8A"
+backgroundColor = "#FAF7F2"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1A2332"
+linkColor = "#2C5F8A"
+borderColor = "#E5E0D8"
+baseRadius = "0.5rem"
+# System font families only: no font files and no CDN requests.
+font = "sans-serif"
+headingFont = "serif"
+codeFont = "monospace"
+greenColor = "#2E7D4F"
+redColor = "#B3402A"
+yellowColor = "#8A6914"
+blueColor = "#2C5F8A"
+greenBackgroundColor = "#EAF4EE"
+redBackgroundColor = "#FBEDEA"
+yellowBackgroundColor = "#FFF8E1"
+blueBackgroundColor = "#EAF1F7"
+
+[theme.sidebar]
+backgroundColor = "#0B1F3F"
+secondaryBackgroundColor = "#13294D"
+textColor = "#FFFFFF"
+borderColor = "#24406B"
+primaryColor = "#E2BE6A"
+linkColor = "#E2BE6A"
 
 [client]
-showSidebarNavigation = true
+# Navigation is rendered explicitly in dashboard/app.py.
+showSidebarNavigation = false
+# Errors show a generic message, never source code or stack traces.
+showErrorDetails = "none"
+# Hide developer tools such as the Deploy button.
+toolbarMode = "minimal"
 
 [server]
 # Security: Enable XSRF protection (default, but explicit)

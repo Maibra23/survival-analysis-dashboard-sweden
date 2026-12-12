@@ -1,34 +1,55 @@
+"""Avancerad analys: structured research workspace.
+
+Workflow: 1 domain, 2 model specification, 3 covariate selection,
+4 model comparison, 5 diagnostics, 6 prediction and interpretation.
+All fitting uses the existing functions in models/survival_models.py and
+lifelines' AFT fitters; nothing here changes how a model is estimated.
+"""
+
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION, COVARIATE_LABELS, DOMAIN_CONFIG
-from dashboard.components.layout import (
-    render_alert_card,
-    render_card_header,
-    render_error_card,
-    render_footer_note,
-    render_page_header,
-    render_plotly_chart_box,
-)
-from dashboard.components.security import safe_error
-from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba, normalize_theme
 
 import numpy as np
 import pandas as pd
-from lifelines import WeibullAFTFitter, LogNormalAFTFitter, LogLogisticAFTFitter
+import streamlit as st
+from lifelines import LogLogisticAFTFitter, LogNormalAFTFitter, WeibullAFTFitter
 
-from scripts.loader import load_all_domains
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import COVARIATE_LABELS, DOMAIN_CONFIG, MODEL_LABELS, SIMULATED_PERIOD_NOTE
+from dashboard.components.charts import CurveSeries, curve_figure, domain_color, forest_figure
+from dashboard.components.formatting import fmt_hr, fmt_int, fmt_interval, fmt_months, fmt_num, fmt_p, fmt_pct
+from dashboard.components.layout import (
+    render_chart,
+    render_empty_state,
+    render_kpi_card,
+    render_methodology_panel,
+    render_notice,
+    render_page_footer,
+    render_page_header,
+    render_section_heading,
+    render_table,
+    status_badge_html,
+)
+from dashboard.components.security import safe_error, safe_warning
+from dashboard.components.theme import current_theme, get_color
+from models.derived_metrics import akaike_table
 from models.survival_models import (
     _prepare_domain_df,
+    check_and_handle_ph_violation,
+    compute_hazard_ratios,
     fit_cox_ph,
     get_domain_covariates,
-    compute_hazard_ratios,
-    check_and_handle_ph_violation,
     predict_survival_curve,
 )
+from scripts.loader import load_all_domains
+
+AFT_MODELS = {
+    "Weibull AFT": WeibullAFTFitter,
+    "Lognormal AFT": LogNormalAFTFitter,
+    "Loglogistisk AFT": LogLogisticAFTFitter,
+}
 
 
 @st.cache_data(show_spinner="Laddar data...")
@@ -37,21 +58,42 @@ def _load_all():
 
 
 @st.cache_resource(show_spinner="Anpassar Cox-modell...")
-def _fit_cox(domain: str):
+def _fit_cox(domain: str, covariates: tuple | None = None):
     df_all = _load_all()
     _T, _E, cox_df = _prepare_domain_df(df_all, domain)
-    covariates = get_domain_covariates(domain)
-    cox_model = fit_cox_ph(cox_df, "duration_months", "event_observed", covariates)
-    return cox_model, cox_df, covariates
+    covs = list(covariates) if covariates else get_domain_covariates(domain)
+    cox_model = fit_cox_ph(cox_df, "duration_months", "event_observed", covs)
+    return cox_model, cox_df, covs
+
+
+@st.cache_data(show_spinner="Jämför parametriska modeller...")
+def _aft_aic(domain: str, covariates: tuple) -> pd.DataFrame:
+    _, cox_df, covs = _fit_cox(domain, covariates)
+    aft_df = cox_df[["duration_months", "event_observed"] + covs].dropna().copy()
+    aft_df["duration_months"] = aft_df["duration_months"].clip(lower=0.5)
+    out = {}
+    for name, cls in AFT_MODELS.items():
+        try:
+            m = cls()
+            m.fit(aft_df, duration_col="duration_months", event_col="event_observed")
+            out[name] = float(getattr(m, "AIC_", np.nan))
+        except Exception:
+            out[name] = np.nan
+    return akaike_table(out)
+
+
+@st.cache_data(show_spinner="Testar proportionella risker...")
+def _ph(domain: str, covariates: tuple) -> pd.DataFrame:
+    cox, cox_df, covs = _fit_cox(domain, covariates)
+    ph = check_and_handle_ph_violation(cox, cox_df, "duration_months", "event_observed", covs)
+    return ph.get("ph_test_results", pd.DataFrame())
 
 
 def _is_binary_series(s: pd.Series) -> bool:
     vals = pd.Series(s.dropna().unique()).sort_values()
     if len(vals) == 0:
         return False
-    if len(vals) <= 2 and set(vals.tolist()).issubset({0, 1, 0.0, 1.0, True, False}):
-        return True
-    return False
+    return len(vals) <= 2 and set(vals.tolist()).issubset({0, 1, 0.0, 1.0, True, False})
 
 
 def _safe_quantile_range(s: pd.Series) -> tuple[float, float, float]:
@@ -69,529 +111,220 @@ def _safe_quantile_range(s: pd.Series) -> tuple[float, float, float]:
     return (lo, hi, mid)
 
 
+def _value_at(pred: pd.DataFrame, months: float, col: str) -> float:
+    idx = int(np.searchsorted(pred["time"].values, months, side="right")) - 1
+    if idx < 0:
+        return 1.0
+    return float(pred[col].values[idx])
+
+
 def render() -> None:
-    theme = normalize_theme(st.session_state.get("theme", "light"))
+    theme = current_theme()
     render_page_header(
-        SWEDISH_LABELS["eyebrow_advanced"],
+        "Validering · Avancerad analys",
         SWEDISH_LABELS["nav_advanced"],
-        SWEDISH_LABELS["advanced_lead"],
+        "En arbetsyta för egen modellering: välj domän och kovariater, jämför modellformer, granska diagnostik "
+        "och beräkna överlevnad för en profil.",
+        provenance=("simulated", "model"),
+        meta_chips=("Cox", "AFT", "AIC"),
     )
 
-    domain = st.selectbox(
-        SWEDISH_LABELS["advanced_select_domain"],
-        ["romantisk", "arbetsplats", "vanskap"],
-    )
-
-    try:
-        _ = _load_all()
-        cox_model, cox_df, covariates = _fit_cox(domain)
-    except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["advanced_error_fit"],
-            e,
-            context="advanced_explorer.fit_cox",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+    # --- Steps 1 to 3: specification --------------------------------------
+    with st.container(border=True):
+        st.markdown("##### 1. Domän, 2. modell och 3. kovariater")
+        c1, c2 = st.columns([1, 2], gap="large")
+        with c1:
+            domain = st.selectbox(SWEDISH_LABELS["advanced_select_domain"], ["romantisk", "arbetsplats", "vanskap"],
+                                  format_func=lambda d: DOMAIN_CONFIG[d]["label"], key="adv_domain")
+            st.markdown(
+                "**Huvudmodell:** Cox proportionell hasard. Parametriska AFT-modeller jämförs under steg 4.",
+            )
+        all_covs = get_domain_covariates(domain)
+        with c2:
+            chosen = st.multiselect(
+                "Kovariater i modellen", all_covs, default=all_covs, format_func=lambda c: COVARIATE_LABELS.get(c, c),
+                key=f"adv_covs_{domain}", help="Modellerna anpassas om när urvalet ändras. Standard är domänens fullständiga modell.",
+            )
+    covs = tuple(c for c in all_covs if c in chosen)
+    if not covs:
+        render_empty_state("Inga kovariater valda", "Välj minst en kovariat för att anpassa modellen.")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
-    # -----------------------------
-    # Section A: Forest Plot
-    # -----------------------------
-    render_card_header(
-        SWEDISH_LABELS["advanced_forest_card_title"],
-        SWEDISH_LABELS["advanced_forest_card_sub"],
-        tag=SWEDISH_LABELS["advanced_forest_tag"],
-    )
     try:
+        cox_model, cox_df, covariates = _fit_cox(domain, covs)
         hr_df = compute_hazard_ratios(cox_model)
     except Exception as e:
-        safe_error(
-            "Kunde inte beräkna riskkvoter.",
-            e,
-            context="advanced_explorer.compute_hazard_ratios",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        safe_error(SWEDISH_LABELS["advanced_error_fit"], e, context="advanced_explorer.fit_cox")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
-    if hr_df is None or len(hr_df) == 0:
-        render_alert_card("warning", "Inga riskkvoter", "Inga riskkvoter kunde beräknas.")
-    else:
-        labels = [COVARIATE_LABELS.get(c, c) for c in hr_df["covariate"].astype(str).tolist()]
-        hr = pd.to_numeric(hr_df["hazard_ratio"], errors="coerce").values
-        lo = pd.to_numeric(hr_df["ci_lower"], errors="coerce").values
-        hi = pd.to_numeric(hr_df["ci_upper"], errors="coerce").values
+    k1, k2, k3, k4 = st.columns(4, gap="medium")
+    with k1:
+        render_kpi_card("Observationer", fmt_int(cox_model._n_examples))
+    with k2:
+        render_kpi_card("Händelser", fmt_int(cox_model.event_observed.sum()))
+    with k3:
+        render_kpi_card("C-index (apparent)", fmt_num(cox_model.concordance_index_, 3))
+    with k4:
+        render_kpi_card("Kovariater", str(len(covariates)))
 
-        # color per point based on HR
-        green = get_color("success_text", theme)
-        red = get_color("danger_text", theme)
-        point_colors = [green if (np.isfinite(v) and v < 1.0) else red for v in hr]
+    tab_coef, tab_aic, tab_diag, tab_pred = st.tabs(
+        ["Koefficienter", "4. Modelljämförelse", "5. Diagnostik", "6. Prediktion"]
+    )
 
-        fig_forest = go.Figure()
-        fig_forest.add_trace(
-            go.Scatter(
-                x=hr,
-                y=labels,
-                mode="markers",
-                marker=dict(size=9, color=point_colors),
-                error_x=dict(
-                    type="data",
-                    symmetric=False,
-                    array=np.clip(hi - hr, 0, None),
-                    arrayminus=np.clip(hr - lo, 0, None),
-                    thickness=1.5,
-                    width=0,
-                    color=hex_to_rgba(get_color("text_tertiary", theme), 0.8),
-                ),
-                hovertemplate="RK: %{x:.3f}<extra></extra>",
-            )
-        )
+    # --- Coefficients -------------------------------------------------------
+    with tab_coef:
+        labels = [COVARIATE_LABELS.get(c, c) for c in hr_df["covariate"].astype(str)]
+        cl, cr = st.columns([1, 1], gap="large")
+        with cl:
+            fig = forest_figure(labels, hr_df["hazard_ratio"], hr_df["ci_lower"], hr_df["ci_upper"], theme,
+                                x_title="Riskkvot (log-skala)", color=domain_color(domain, theme))
+            render_chart(fig, title="Riskkvoter med 95 % KI", filename="forest_plot", key=f"adv_forest_{theme}_{domain}_{len(covs)}",
+                         note="Över 1: högre risk för avslut. Under 1: lägre. Kontinuerliga variabler per enhet (år eller skalsteg).")
+        with cr:
+            tbl = pd.DataFrame({
+                "Kovariat": labels,
+                "Log RK": [fmt_num(v, 3) for v in hr_df["log_hr"]],
+                "Riskkvot": [fmt_hr(v) for v in hr_df["hazard_ratio"]],
+                "95 % KI": [fmt_interval(a, b) for a, b in zip(hr_df["ci_lower"], hr_df["ci_upper"])],
+                "p": [fmt_p(v) for v in hr_df["p_value"]],
+            })
+            render_table(tbl, numeric_cols=["Log RK", "Riskkvot", "95 % KI", "p"], caption="Cox-koefficienter",
+                         download_name=f"cox_koefficienter_{domain}.csv", download_df=hr_df)
 
-        # Reference line at HR=1
-        fig_forest.add_vline(
-            x=1.0,
-            line_width=1.5,
-            line_dash="dot",
-            line_color=hex_to_rgba(get_color("text_tertiary", theme), 0.8),
-        )
-
-        fig_forest.update_layout(
-            **get_plotly_base_layout(theme),
-            title="Riskkvoter (forest plot)",
-            height=max(380, 40 * len(labels)),
-            margin=dict(l=180, r=30, t=50, b=40),
-            xaxis_title="Riskkvot (RK)",
-            yaxis_title="",
-        )
-        render_plotly_chart_box(
-            fig_forest,
-            caption="Felstaplar visar osäkerhetsmarginal. Vertikal linje vid RK = 1.",
-            filename="forest_plot",
-            theme=theme,
-        )
-
-    with st.expander("Vad visar detta?"):
-        st.write(
-            "Varje punkt visar en skattad riskkvot (RK) för en faktor. "
-            "Om RK > 1 ökar risken för avslut (kortare relation), och om RK < 1 minskar risken. "
-            "Linjen visar osäkerhetsmarginalen. Referensen vid RK = 1 motsvarar ingen effekt."
-        )
-
-    # -----------------------------
-    # Section B: Schoenfeld Diagnostics
-    # -----------------------------
-    st.subheader(SWEDISH_LABELS["advanced_ph_subheader"])
-    try:
-        ph = check_and_handle_ph_violation(
-            cox_model, cox_df, "duration_months", "event_observed", covariates
-        )
-        ph_df = ph.get("ph_test_results", pd.DataFrame())
-    except Exception as e:
-        safe_error(
-            "Kunde inte beräkna Schoenfeld-test.",
-            e,
-            context="advanced_explorer.check_ph",
-        )
-        ph_df = pd.DataFrame()
-
-    if ph_df is None or len(ph_df) == 0:
-        render_alert_card("warning", "Inga PH-resultat", "Inga PH-testresultat kunde visas.")
-    else:
-        any_violation = bool(ph_df["violated"].any()) if "violated" in ph_df.columns else False
-        if any_violation:
-            render_alert_card(
-                "warning",
-                "PH-antagande",
-                "Minst en kovariat bryter mot PH-antagandet (p < 0.05).",
-            )
-
-        view = ph_df.copy()
-        view["Kovariat"] = view["covariate"].astype(str).map(lambda c: COVARIATE_LABELS.get(c, c))
-        view["Schoenfeld p-värde"] = pd.to_numeric(view["p_value"], errors="coerce")
-        view["Brutet?"] = view["violated"].astype(bool)
-        view = view[["Kovariat", "Schoenfeld p-värde", "Brutet?"]]
-
-        styled = view.style.format({"Schoenfeld p-värde": "{:.4f}"}, na_rep="—").apply(
-            lambda r: [
-                f"background-color: {get_color('danger_bg', theme)}" if bool(r["Brutet?"]) else ""
-                for _ in r
-            ],
-            axis=1,
-        )
-        st.dataframe(styled, use_container_width=True, hide_index=True)
-
-        # CSV download
-        csv_data = view.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            SWEDISH_LABELS["download_csv"],
-            csv_data,
-            file_name="schoenfeld_diagnostik.csv",
-            mime="text/csv",
-        )
-
-    with st.expander("Vad är PH-antagandet?"):
-        st.write(
-            "Cox-modellen antar att effekten av varje faktor är konstant över tid (proportional hazards). "
-            "Schoenfeld-testet kan indikera om detta antagande inte håller. "
-            "Ett litet p-värde tyder på att antagandet kan vara brutet."
-        )
-
-    # -----------------------------
-    # Section C: Model Comparison (AIC)
-    # -----------------------------
-    st.subheader(SWEDISH_LABELS["advanced_aic_subheader"])
-
-    with st.expander("Vad är AIC och varför jämförs modeller?"):
-        st.markdown("""
-**AIC (Akaikes informationskriterium):**
-
-AIC är ett mått på hur väl en statistisk modell balanserar:
-1. **Passform** — hur väl modellen förklarar data
-2. **Enkelhet** — straffar för många parametrar (överanpassning)
-
-**De tre modellerna som jämförs:**
-
-| Modell | Antagande om varaktighet | Bäst för |
-|--------|--------------------------|----------|
-| **Weibull** | Risk ökar eller minskar monotont | De flesta relationsdata |
-| **LogNormal** | Risk ökar först, minskar sedan | Processer med "mognad" |
-| **LogLogistic** | Liknande LogNormal, flexiblare svansar | Heterogena populationer |
-
-**Så tolkar du resultatet:**
-- **Lägre AIC = bättre modell** för denna data
-- Skillnad < 2: Modellerna är likvärdiga
-- Skillnad 2-10: Viss evidens för bättre modell
-- Skillnad > 10: Stark evidens för bättre modell
-
-**Exempel:**
-Om Weibull visar AIC 15000 och LogNormal visar AIC 15500, är Weibull
-betydligt bättre anpassad till denna data (skillnad 500).
-
-**Varför visas ibland inga resultat?**
-Om data har extrema värden, många censurerade observationer, eller
-numeriska problem kan modellerna misslyckas med att konvergera.
-Prova en annan domän eller kontrollera datavalideringen.
-        """)
-
-    aft_df = cox_df[["duration_months", "event_observed"] + covariates].dropna().copy()
-    aft_df["duration_months"] = aft_df["duration_months"].clip(lower=0.5)
-
-    # Check data quality before fitting
-    if len(aft_df) < 50:
-        render_alert_card(
-            "warning",
-            "För lite data",
-            f"För få observationer ({len(aft_df)}) för tillförlitlig modelljämförelse.",
-        )
-    elif aft_df["event_observed"].sum() < 10:
-        render_alert_card(
-            "warning",
-            "För lite data",
-            "För få händelser i data för tillförlitlig modelljämförelse.",
-        )
-
-    aic_rows = []
-    models = [
-        ("Weibull AFT", WeibullAFTFitter()),
-        ("LogNormal AFT", LogNormalAFTFitter()),
-        ("LogLogistic AFT", LogLogisticAFTFitter()),
-    ]
-    with st.spinner("Jämför parametriska modeller..."):
-        for name, model in models:
-            try:
-                model.fit(aft_df, duration_col="duration_months", event_col="event_observed")
-                aic = float(getattr(model, "AIC_", np.nan))
-            except Exception as e:
-                aic = np.nan
-            aic_rows.append({"modell": name, "aic": aic})
-
-    aic_df = pd.DataFrame(aic_rows)
-    if aic_df["aic"].notna().sum() == 0:
-        render_alert_card(
-            "warning",
-            "AIC kunde inte beräknas",
-            "Kunde inte beräkna AIC för de parametriska modellerna. Detta kan bero på numeriska problem i data (extrema värden, för få händelser, eller konvergensproblem). Prova att byta domän.",
-        )
-        render_alert_card(
-            "info",
-            "Felsökning",
-            "Kontrollera Modellvalidering-sidan för att verifiera att underliggande data är korrekt.",
-        )
-    else:
-        render_card_header(
-            SWEDISH_LABELS["advanced_aic_card_title"],
-            SWEDISH_LABELS["advanced_aic_card_sub"],
-            tag=SWEDISH_LABELS["advanced_aic_tag"],
-        )
-        best = aic_df.loc[aic_df["aic"].idxmin(), "modell"] if aic_df["aic"].notna().any() else None
-        colors = [
-            get_color("accent", theme) if m == best else hex_to_rgba(get_color("text_secondary", theme), 0.55)
-            for m in aic_df["modell"].tolist()
-        ]
-        fig_aic = go.Figure(
-            data=[
-                go.Bar(
-                    x=aic_df["modell"],
-                    y=aic_df["aic"],
-                    marker_color=colors,
-                    hovertemplate="%{x}<br>AIC: %{y:.1f}<extra></extra>",
-                )
-            ]
-        )
-        fig_aic.update_layout(
-            **get_plotly_base_layout(theme),
-            height=400,
-            margin=dict(l=50, r=20, t=24, b=60),
-            yaxis_title="AIC",
-            xaxis_title="",
-        )
-        render_plotly_chart_box(
-            fig_aic,
-            caption="Lägre AIC = bättre balans mellan passform och komplexitet.",
-            filename="aic_jamforelse",
-            theme=theme,
-        )
-        if best:
-            render_alert_card(
-                "success",
-                "Bästa modell",
-                f"{best} har lägst AIC och passar data bäst.",
-            )
-
-    # -----------------------------
-    # Section D: Raw Covariate Sliders + predicted curve
-    # -----------------------------
-    st.subheader(SWEDISH_LABELS["advanced_pred_subheader"])
-
-    with st.expander("Hur använder jag prediktionsverktyget?"):
-        st.markdown("""
-**Vad gör detta verktyg?**
-
-Prediktionsverktyget låter dig skapa en personlig överlevnadskurva baserad på
-specifika egenskaper. Justera reglagen/kryssrutorna för att se hur olika
-faktorer påverkar den förväntade relationsvaraktigheten.
-
-**Så använder du verktyget:**
-
-1. **Ställ in egenskaperna** — Justera varje faktor till det värde som matchar din situation
-2. **Läs kurvan** — Y-axeln visar sannolikheten att relationen fortfarande pågår
-3. **Tolka osäkerheten** — Det skuggade området visar osäkerhetsmarginalen
-
-**Kovariatförklaringar (beroende på domän):**
-
-**Romantiska relationer:**
-| Kovariat | Beskrivning | Effekt |
-|----------|-------------|--------|
-| Ålder vid giftermål | Hur gammal vid vigseln | Högre ålder = stabilare |
-| Utbildningsskillnad | Olika utbildningsnivå | Skillnad = ökad risk |
-| Har barn | Gemensamma barn | Barn = skyddande faktor |
-| Samkönat par | Samma kön | Varierar (data begränsad) |
-| Storstadsområde | Bor i storstad | Ofta högre skilsmässorisk |
-| Andra+ giftermålet | Omgifte | Ökad risk för upplösning |
-
-**Arbetsplatsrelationer:**
-| Kovariat | Beskrivning | Effekt |
-|----------|-------------|--------|
-| Privat sektor | Inte offentlig anställning | Ofta högre omsättning |
-| Ålder vid anställning | Hur gammal vid start | Varierar |
-| Högskoleutbildning | Akademisk examen | Ofta stabilare |
-| Storföretag | Stor arbetsgivare | Ofta stabilare |
-| Visstidsanställning | Tidsbegränsad | Hög risk för avslut |
-
-**Tolkningsexempel:**
-
-*Scenario 1: Ungt par utan barn i storstad*
-> Ålder vid giftermål: 25, Har barn: Nej, Storstadsområde: Ja
-> → Kurvan visar lägre överlevnad (högre skilsmässorisk)
-
-*Scenario 2: Äldre par med barn på landsbygd*
-> Ålder vid giftermål: 35, Har barn: Ja, Storstadsområde: Nej
-> → Kurvan visar högre överlevnad (lägre skilsmässorisk)
-
-**Viktigt att komma ihåg:**
-- Detta är statistiska mönster, inte individuella förutsägelser
-- Många faktorer som påverkar relationer finns inte med i modellen
-- Använd resultaten som vägledning, inte som definitiva svar
-        """)
-
-    covariate_dict: dict[str, float] = {}
-    for cov in covariates:
-        if cov not in cox_df.columns:
-            continue
-        label = COVARIATE_LABELS.get(cov, cov)
-        s = cox_df[cov]
-
-        if _is_binary_series(s):
-            val = st.checkbox(label, value=False)
-            covariate_dict[cov] = 1.0 if val else 0.0
+    # --- AIC ------------------------------------------------------------------
+    with tab_aic:
+        aic = _aft_aic(domain, covs)
+        if aic["aic"].notna().sum() == 0:
+            render_notice("warning", "Ingen av de parametriska modellerna konvergerade för valt urval. Prova en annan domän eller färre kovariater.",
+                          title="AIC kunde inte beräknas")
         else:
-            lo, hi, mid = _safe_quantile_range(s)
-            # Make slider stable and readable
-            step = 1.0 if (abs(hi - lo) >= 10) else 0.1
-            lo2 = float(np.floor(lo)) if step == 1.0 else float(lo)
-            hi2 = float(np.ceil(hi)) if step == 1.0 else float(hi)
-            mid2 = float(np.clip(mid, lo2, hi2))
-            covariate_dict[cov] = st.slider(
-                label,
-                min_value=lo2,
-                max_value=hi2,
-                value=mid2,
-                step=step,
+            best = aic.iloc[0]
+            render_notice(
+                "info",
+                f"{best['model']} har lägst AIC för detta urval. ΔAIC under 2 tolkas som likvärdigt stöd, mellan 4 och 7 som klart "
+                "svagare stöd och över 10 som i praktiken inget stöd. Akaike-vikten är det relativa stödet bland de jämförda modellerna.",
+                title="Tolkning",
             )
+            tbl = pd.DataFrame({
+                "Modell": aic["model"],
+                "AIC": [fmt_num(v, 1) for v in aic["aic"]],
+                "ΔAIC": [fmt_num(v, 1) for v in aic["delta_aic"]],
+                "Akaike-vikt": [fmt_pct(v, 1) if np.isfinite(v) else "saknas" for v in aic["weight"]],
+                "Stöd": [status_badge_html("Bäst", "success") if d == 0 else (status_badge_html("Likvärdig", "info") if d < 2 else status_badge_html("Svagare", "neutral"))
+                         for d in aic["delta_aic"].fillna(np.inf)],
+            })
+            render_table(tbl, numeric_cols=["AIC", "ΔAIC", "Akaike-vikt"], html_cols=["Stöd"],
+                         caption="Accelerated failure time-modeller anpassade till samma data",
+                         note="Cox-modellens partiella likelihood är inte jämförbar med AFT-modellernas fulla likelihood och ingår därför inte i AIC-jämförelsen.",
+                         download_name=f"aic_{domain}.csv", download_df=aic)
 
-    try:
-        with st.spinner("Beräknar prediktion..."):
+    # --- Diagnostics ------------------------------------------------------
+    with tab_diag:
+        try:
+            ph_df = _ph(domain, covs)
+        except Exception as e:
+            safe_warning("Kunde inte beräkna Schoenfeld-test.", e, context="advanced_explorer.check_ph")
+            ph_df = pd.DataFrame()
+        if ph_df is None or len(ph_df) == 0:
+            render_empty_state("Inga PH-resultat", "Testet kunde inte genomföras för valt urval.")
+        else:
+            n_viol = int(ph_df["violated"].sum())
+            tbl = pd.DataFrame({
+                "Kovariat": [COVARIATE_LABELS.get(c, c) for c in ph_df["covariate"]],
+                "Schoenfeld p-värde": [fmt_p(p) for p in ph_df["p_value"]],
+                "Bedömning": [status_badge_html("Avvikelse (p < 0,05)", "warning") if v else status_badge_html("Ingen tydlig avvikelse", "neutral") for v in ph_df["violated"]],
+            })
+            render_table(tbl, numeric_cols=["Schoenfeld p-värde"], html_cols=["Bedömning"],
+                         caption=f"Test av proportionella risker, {n_viol} av {len(ph_df)} kovariater med avvikelse",
+                         note="Ett lågt p-värde tyder på att riskkvoten varierar över tid. Överväg stratifiering eller tidsberoende effekter.",
+                         download_name="schoenfeld_diagnostik.csv", download_df=ph_df)
+
+    # --- Prediction -------------------------------------------------------
+    with tab_pred:
+        st.markdown("Ange en profil och beräkna modellens ovillkorade överlevnad från relationens start.")
+        covariate_dict: dict[str, float] = {}
+        means = {c: float(cox_df[c].mean()) for c in covariates}
+        with st.form(key=f"adv_pred_form_{domain}"):
+            cols = st.columns(2, gap="large")
+            for i, cov in enumerate(covariates):
+                label = COVARIATE_LABELS.get(cov, cov)
+                s = cox_df[cov]
+                with cols[i % 2]:
+                    if _is_binary_series(s):
+                        val = st.radio(label, ["Nej", "Ja"], horizontal=True, key=f"adv_{domain}_{cov}",
+                                       help=f"Andel med Ja i datan: {fmt_pct(means[cov])}.")
+                        covariate_dict[cov] = 1.0 if val == "Ja" else 0.0
+                    else:
+                        lo, hi, mid = _safe_quantile_range(s)
+                        step = 1.0 if (abs(hi - lo) >= 10) else 0.1
+                        lo2 = float(np.floor(lo)) if step == 1.0 else float(lo)
+                        hi2 = float(np.ceil(hi)) if step == 1.0 else float(hi)
+                        covariate_dict[cov] = st.slider(label, min_value=lo2, max_value=hi2, value=float(np.clip(mid, lo2, hi2)),
+                                                        step=step, key=f"adv_{domain}_{cov}",
+                                                        help="Intervallet täcker 5:e till 95:e percentilen i datan.")
+            st.form_submit_button("Beräkna prediktion", type="primary")
+
+        try:
             pred = predict_survival_curve(cox_model, covariate_dict)
-    except Exception as e:
-        safe_error(
-            "Kunde inte beräkna predikterad kurva.",
-            e,
-            context="advanced_explorer.predict_survival_curve",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
-
-    if pred is None or len(pred) == 0:
-        render_alert_card("warning", "Ingen kurva", "Ingen predikterad kurva kunde visas.")
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
-
-    pred = pred.replace([np.inf, -np.inf], np.nan).dropna(subset=["time", "survival_probability"])
-    x = pred["time"].values
-    y = pred["survival_probability"].values
-    ylo = pred["ci_lower"].values if "ci_lower" in pred.columns else None
-    yhi = pred["ci_upper"].values if "ci_upper" in pred.columns else None
-
-    fig_pred = go.Figure()
-    line_color = get_color(DOMAIN_CONFIG[domain]["token"], theme)
-    fig_pred.add_trace(
-        go.Scatter(
-            x=x,
-            y=y,
-            mode="lines",
-            name="Prediktion",
-            line=dict(color=line_color, width=2.5),
-            hovertemplate="%{x:.0f} mån<br>%{y:.3f}<extra></extra>",
-        )
-    )
-
-    if ylo is not None and yhi is not None:
-        fig_pred.add_trace(
-            go.Scatter(
-                x=np.concatenate([x, x[::-1]]),
-                y=np.concatenate([yhi, ylo[::-1]]),
-                fill="toself",
-                fillcolor=hex_to_rgba(line_color, 0.18),
-                line=dict(color="rgba(0,0,0,0)"),
-                hoverinfo="skip",
-                showlegend=False,
+            ref = predict_survival_curve(cox_model, means)
+        except Exception as e:
+            safe_error("Kunde inte beräkna predikterad kurva.", e, context="advanced_explorer.predict_survival_curve")
+            pred = None
+        if pred is not None and len(pred):
+            pred = pred.replace([np.inf, -np.inf], np.nan).dropna(subset=["time", "survival_probability"])
+            m1, m2, m3, m4 = st.columns(4, gap="medium")
+            for col, (mth, lbl) in zip((m1, m2, m3), ((12, "1 år"), (60, "5 år"), (120, "10 år"))):
+                with col:
+                    render_kpi_card(f"Överlevnad {lbl}", fmt_pct(_value_at(pred, mth, "survival_probability")),
+                                    footnote=f"95 % KI {fmt_interval(_value_at(pred, mth, 'ci_lower'), _value_at(pred, mth, 'ci_upper'), kind='pct', decimals=0)}")
+            below = pred[pred["survival_probability"] <= 0.5]
+            median = float(below["time"].iloc[0]) if len(below) else np.nan
+            with m4:
+                render_kpi_card("Median", fmt_months(median), footnote="Ej skattbar om kurvan inte når 50 %." if not np.isfinite(median) else "Tid då 50 % har avslutats.")
+            color = domain_color(domain, theme)
+            fig = curve_figure(
+                [
+                    CurveSeries("Vald profil", pred["time"].values, pred["survival_probability"].values, color,
+                                lower=pred["ci_lower"].values, upper=pred["ci_upper"].values, shape="hv", width=2.4),
+                    CurveSeries("Genomsnittlig profil", ref["time"].values, ref["survival_probability"].values,
+                                get_color("series_neutral", theme), dash="dot", shape="hv", width=1.6),
+                ],
+                theme, height=420, x_title="Tid sedan relationens start (månader)", y_title="Predikterad överlevnad, S(t)",
+                y_range=[0, 1.02],
             )
-        )
-
-    render_card_header(
-        SWEDISH_LABELS["advanced_pred_card_title"],
-        SWEDISH_LABELS["advanced_pred_card_sub"],
-        tag=SWEDISH_LABELS["advanced_pred_tag"],
-    )
-    fig_pred.update_layout(
-        **get_plotly_base_layout(theme),
-        title="Predikterad överlevnad",
-        height=420,
-        margin=dict(l=50, r=20, t=50, b=40),
-        xaxis_title="Månader",
-        yaxis_title="Överlevnad",
-    )
-    fig_pred.update_yaxes(range=[0, 1])
-    render_plotly_chart_box(
-        fig_pred,
-        caption="Ovillkorlig överlevnad från tid noll med vald kovariatprofil.",
-        filename="prediktion_kurva",
-        theme=theme,
-    )
-
-    # Dynamic interpretation based on current selection
-    st.markdown("---")
-    st.markdown("**Tolkning av din prediktion:**")
-
-    # Calculate key statistics from prediction
-    if len(pred) > 0:
-        # Find survival at key time points
-        def get_survival_at(months: float) -> float:
-            idx = (np.abs(x - months)).argmin()
-            return float(y[idx]) if idx < len(y) else np.nan
-
-        surv_12 = get_survival_at(12)
-        surv_60 = get_survival_at(60)
-        surv_120 = get_survival_at(120)
-
-        # Find approximate median (where survival crosses 0.5)
-        median_idx = np.where(y <= 0.5)[0]
-        median_months = float(x[median_idx[0]]) if len(median_idx) > 0 else np.nan
-
-        # Build interpretation message
-        domain_name = DOMAIN_CONFIG[domain]["label"].lower()
-
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.metric("1 år", f"{surv_12:.0%}" if np.isfinite(surv_12) else "—")
-        with col2:
-            st.metric("5 år", f"{surv_60:.0%}" if np.isfinite(surv_60) else "—")
-        with col3:
-            st.metric("10 år", f"{surv_120:.0%}" if np.isfinite(surv_120) else "—")
-
-        # Narrative interpretation
-        active_factors = []
-        protective_factors = []
-
-        # Identify key active settings
-        if domain == "romantisk":
-            if covariate_dict.get("has_children", 0) == 1:
-                protective_factors.append("har barn")
-            if covariate_dict.get("same_sex_couple", 0) == 1:
-                active_factors.append("samkönat par")
-            if covariate_dict.get("region_storstadsomrade", 0) == 1:
-                active_factors.append("storstadsområde")
-            if covariate_dict.get("marriage_order_2plus", 0) == 1:
-                active_factors.append("omgifte")
-            if covariate_dict.get("education_mismatch", 0) == 1:
-                active_factors.append("utbildningsskillnad")
-            age = covariate_dict.get("age_at_marriage", 30)
-            if age < 25:
-                active_factors.append(f"ung ålder ({age:.0f} år)")
-            elif age > 35:
-                protective_factors.append(f"mogen ålder ({age:.0f} år)")
-        elif domain == "arbetsplats":
-            if covariate_dict.get("contract_visstid", 0) == 1:
-                active_factors.append("visstidsanställning")
-            if covariate_dict.get("education_hogskola", 0) == 1:
-                protective_factors.append("högskoleutbildning")
-            if covariate_dict.get("company_storforetag", 0) == 1:
-                protective_factors.append("storföretag")
-
-        # Generate narrative
-        narrative_parts = []
-        if protective_factors:
-            narrative_parts.append(f"Skyddande faktorer: {', '.join(protective_factors)}")
-        if active_factors:
-            narrative_parts.append(f"Riskfaktorer: {', '.join(active_factors)}")
-
-        if narrative_parts:
-            render_alert_card("info", "Tolkning", " | ".join(narrative_parts))
-
-        if np.isfinite(median_months):
-            st.write(
-                f"Med valda inställningar är **medianvaraktigheten** ca **{median_months:.0f} månader** "
-                f"({median_months/12:.1f} år). Det betyder att hälften av liknande {domain_name} "
-                "relationer förväntas pågå längre än så."
-            )
-        else:
-            st.write(
-                f"Med valda inställningar når kurvan inte 50% inom observationsperioden, "
-                f"vilket tyder på relativt stabila {domain_name} relationer."
+            render_chart(fig, title="Predikterad överlevnad för vald profil", filename="prediktion_kurva",
+                         key=f"adv_pred_{theme}_{domain}_{hash(tuple(sorted(covariate_dict.items())))}",
+                         note="Skuggat band: approximativt 95 % KI från osäkerheten i den linjära prediktorn. Prickad linje: profil med medelvärden för alla kovariater.",
+                         source="Cox-modell på simulerad individdata")
+            st.markdown(
+                '<p class="sa-interpretation">Kurvan beskriver en hypotetisk grupp med exakt dessa egenskaper i den simulerade datan. '
+                "Den säger inget om faktorer som modellen inte innehåller och ska inte läsas som en prognos för en enskild relation.</p>",
+                unsafe_allow_html=True,
             )
 
-    st.caption("Detta är den ovillkorliga överlevnadskurvan från tid noll.")
+    render_methodology_panel(
+        "Metod och tolkning",
+        """
+**Cox-modellen** skattar riskkvoter utan att anta en form för baslinjerisken. Koefficienten β är den
+logaritmerade riskkvoten per enhet av kovariaten.
 
-    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+**AFT-modeller** (accelerated failure time) antar en fördelning för tiden till händelse och modellerar
+hur kovariater förlänger eller förkortar tiden. AIC = 2k − 2 log L balanserar anpassning mot antal
+parametrar. ΔAIC och Akaike-vikter gör skillnaderna jämförbara; absoluta AIC-värden saknar tolkning.
+
+**Diagnostik.** Testet av proportionella risker bygger på skalade Schoenfeld-residualer mot
+rangtransformerad tid.
+
+**Prediktion.** Den ovillkorade överlevnaden S(t | x) = S₀(t)^exp(βᵀx). Konfidensbandet är en
+approximation och avser modellens skattningsosäkerhet. Data är simulerade.
+""",
+    )
+
+    render_page_footer(
+        [SWEDISH_LABELS["data_source"]],
+        period=SIMULATED_PERIOD_NOTE,
+        observations=f"{fmt_int(cox_model._n_examples)} relationer",
+        model=f"{MODEL_LABELS['cox']}; {MODEL_LABELS['aft']}",
+    )

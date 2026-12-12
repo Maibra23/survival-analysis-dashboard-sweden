@@ -1,41 +1,48 @@
+"""Modellvalidering: what can and cannot be validated with simulated data.
+
+A. Recovery of known simulation parameters (true versus estimated log HR).
+B. Internal diagnostics: apparent calibration, discrimination, PH tests.
+C. Stability across simulation seeds.
+D. External validation against real individual-level data: not possible here.
+"""
+
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-import pandas as pd
-from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION
-from dashboard.components.layout import (
-    render_alert_card,
-    render_card_header,
-    render_empty_state,
-    render_error_card,
-    render_footer_note,
-    render_page_header,
-    render_plotly_chart_box,
-)
-from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba
 
 import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
 from plotly.subplots import make_subplots
 
-from scripts.loader import load_all_domains
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import COVARIATE_LABELS, DOMAIN_CONFIG, MODEL_LABELS, SIMULATED_PERIOD_NOTE
+from dashboard.components.charts import DOMAIN_SYMBOL, apply_chart_theme, domain_color
+from dashboard.components.formatting import fmt_int, fmt_interval, fmt_num, fmt_p, fmt_pct
+from dashboard.components.layout import (
+    render_chart,
+    render_empty_state,
+    render_filter_bar,
+    render_kpi_card,
+    render_methodology_panel,
+    render_notice,
+    render_page_footer,
+    render_page_header,
+    render_section_heading,
+    render_table,
+    status_badge_html,
+)
+from dashboard.components.security import safe_error, safe_warning
+from dashboard.components.theme import current_theme, get_color, hex_to_rgba
+from models.derived_metrics import calibration_by_risk_group
 from models.survival_models import fit_all_domains, validate_against_truth
+from scripts.loader import load_all_domains
 
-
-DOMAIN_LABELS = {
-    "romantisk": "Romantisk",
-    "arbetsplats": "Arbetsplats",
-    "vanskap": "Vänskap",
-}
-
-DOMAIN_TOKENS = {
-    "romantisk": "romantic",
-    "arbetsplats": "workplace",
-    "vanskap": "friendship",
-}
+DOMAINS = ["romantisk", "arbetsplats", "vanskap"]
+DOMAIN_LABELS = {d: DOMAIN_CONFIG[d]["label"] for d in DOMAINS}
+DOMAIN_TOKENS = {"romantisk": "romantic", "arbetsplats": "workplace", "vanskap": "friendship"}
 
 
 @st.cache_resource(show_spinner="Anpassar modeller för alla domäner...")
@@ -44,408 +51,355 @@ def _fit_all():
     return fit_all_domains(df_all)
 
 
-@st.cache_data(show_spinner="Laddar sensitivisetsdata...")
+@st.cache_data(show_spinner="Laddar sensitivitetsdata...")
 def _load_sensitivity() -> pd.DataFrame:
     p = Path(__file__).resolve().parents[2] / "data" / "simulated" / "sensitivity_summary.csv"
     return pd.read_csv(p)
 
 
-def render() -> None:
-    from dashboard.components.theme import normalize_theme
+@st.cache_data(show_spinner="Beräknar kalibrering...")
+def _calibration(domain: str, horizon: int) -> pd.DataFrame:
+    res = _fit_all()[domain]
+    cox = res["cox"]
+    return calibration_by_risk_group(cox, res["cox_df"], list(cox.params_.index), float(horizon), n_groups=10)
 
-    theme = normalize_theme(st.session_state.get("theme", "light"))
+
+def _evidence_card(title: str, status_html: str, body: str) -> str:
+    return (
+        f'<div class="sa-card"><div class="sa-card-head"><h3>{title}</h3>{status_html}</div><p>{body}</p></div>'
+    )
+
+
+def _recovery_scatter(vdf: pd.DataFrame, theme: str) -> go.Figure:
+    fig = go.Figure()
+    allv = np.concatenate([vdf["true_log_hr"].values, vdf["estimated_ci_lower"].values, vdf["estimated_ci_upper"].values])
+    allv = allv[np.isfinite(allv)]
+    lo, hi = float(allv.min()), float(allv.max())
+    pad = 0.08 * max(hi - lo, 1e-6)
+    lo, hi = lo - pad, hi + pad
+    fig.add_trace(go.Scatter(x=[lo, hi], y=[lo, hi], mode="lines", name="Perfekt återfinning",
+                             line={"color": get_color("text_tertiary", theme), "dash": "dash", "width": 1}, hoverinfo="skip"))
+    for d in DOMAINS:
+        sub = vdf[vdf["domain"] == d]
+        if len(sub) == 0:
+            continue
+        c = domain_color(d, theme)
+        fig.add_trace(
+            go.Scatter(
+                x=sub["true_log_hr"], y=sub["estimated_log_hr"], mode="markers", name=DOMAIN_LABELS[d],
+                marker={"size": 10, "color": c, "symbol": DOMAIN_SYMBOL[d], "line": {"width": 1, "color": get_color("bg_elevated", theme)}},
+                error_y={"type": "data", "symmetric": False, "array": (sub["estimated_ci_upper"] - sub["estimated_log_hr"]).clip(lower=0).values,
+                         "arrayminus": (sub["estimated_log_hr"] - sub["estimated_ci_lower"]).clip(lower=0).values,
+                         "thickness": 1.2, "width": 0, "color": hex_to_rgba(c, 0.7)},
+                customdata=np.stack([[COVARIATE_LABELS.get(c_, c_) for c_ in sub["covariate"]], sub["estimated_ci_lower"], sub["estimated_ci_upper"]], axis=1),
+                hovertemplate="<b>%{customdata[0]}</b><br>Sant: %{x:.3f}<br>Skattat: %{y:.3f}<br>95 % KI [%{customdata[1]:.3f}; %{customdata[2]:.3f}]<extra></extra>",
+            )
+        )
+    apply_chart_theme(fig, theme, height=440, x_title="Sant log(RK) i simuleringen", y_title="Skattat log(RK) med 95 % KI")
+    fig.update_xaxes(range=[lo, hi])
+    fig.update_yaxes(range=[lo, hi], scaleanchor="x", scaleratio=1)
+    return fig
+
+
+def _error_plot(vdf: pd.DataFrame, theme: str) -> go.Figure:
+    d = vdf.copy()
+    d["err"] = d["estimated_log_hr"] - d["true_log_hr"]
+    d["elo"] = d["estimated_ci_lower"] - d["true_log_hr"]
+    d["ehi"] = d["estimated_ci_upper"] - d["true_log_hr"]
+    d["label"] = [f"{DOMAIN_LABELS[a]}: {COVARIATE_LABELS.get(b, b)}" for a, b in zip(d["domain"], d["covariate"])]
+    fig = go.Figure()
+    for dom in DOMAINS:
+        sub = d[d["domain"] == dom]
+        if len(sub) == 0:
+            continue
+        c = domain_color(dom, theme)
+        fig.add_trace(
+            go.Scatter(
+                x=sub["err"], y=sub["label"], mode="markers", name=DOMAIN_LABELS[dom],
+                marker={"size": 8, "color": c, "symbol": DOMAIN_SYMBOL[dom]},
+                error_x={"type": "data", "symmetric": False, "array": (sub["ehi"] - sub["err"]).values,
+                         "arrayminus": (sub["err"] - sub["elo"]).values, "thickness": 1.2, "width": 3, "color": c},
+                hovertemplate="<b>%{y}</b><br>Skattat minus sant: %{x:.3f}<extra></extra>",
+            )
+        )
+    fig.add_vline(x=0, line_dash="dash", line_color=get_color("text_tertiary", theme), line_width=1)
+    apply_chart_theme(fig, theme, height=max(320, 26 * len(d) + 120), x_title="Skattat minus sant log(RK)",
+                      margin={"l": 16, "r": 16, "t": 48, "b": 56})
+    fig.update_yaxes(autorange="reversed", showgrid=False, ticks="")
+    return fig
+
+
+def _calibration_figure(cal: pd.DataFrame, theme: str, domain: str, horizon: int) -> go.Figure:
+    c = domain_color(domain, theme)
+    lo = float(min(cal["predicted"].min(), cal["observed_ci_lower"].min(), 1.0)) - 0.02
+    lo = max(0.0, lo)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=[lo, 1], y=[lo, 1], mode="lines", name="Perfekt kalibrering",
+                             line={"color": get_color("text_tertiary", theme), "dash": "dash", "width": 1}, hoverinfo="skip"))
+    fig.add_trace(
+        go.Scatter(
+            x=cal["predicted"], y=cal["observed"], mode="lines+markers", name="Riskgrupper (deciler)",
+            line={"color": c, "width": 1.5}, marker={"size": 9, "color": c},
+            error_y={"type": "data", "symmetric": False, "array": (cal["observed_ci_upper"] - cal["observed"]).values,
+                     "arrayminus": (cal["observed"] - cal["observed_ci_lower"]).values, "thickness": 1.2, "width": 4, "color": c},
+            customdata=np.stack([cal["group"], cal["n"]], axis=1),
+            hovertemplate="Riskgrupp %{customdata[0]} (n = %{customdata[1]})<br>Predikterat: %{x:.1%}<br>Observerat (KM): %{y:.1%}<extra></extra>",
+        )
+    )
+    apply_chart_theme(fig, theme, height=420, x_title=f"Predikterad överlevnad vid {horizon} mån (Cox)",
+                      y_title=f"Observerad överlevnad vid {horizon} mån (Kaplan-Meier)")
+    fig.update_xaxes(range=[lo, 1.0], tickformat=".0%")
+    fig.update_yaxes(range=[lo, 1.0], tickformat=".0%")
+    return fig
+
+
+def _seed_figure(sens: pd.DataFrame, theme: str) -> go.Figure:
+    fig = make_subplots(rows=2, cols=3, shared_xaxes=False, vertical_spacing=0.2, horizontal_spacing=0.08,
+                        subplot_titles=[DOMAIN_LABELS[d] for d in DOMAINS] + ["", "", ""])
+    for i, d in enumerate(DOMAINS, start=1):
+        sub = sens[sens["domain"] == d].sort_values("seed")
+        if len(sub) == 0:
+            continue
+        c = domain_color(d, theme)
+        x = sub["seed"].astype(int).astype(str)
+        for row, col_name, fmt in ((1, "median_duration", ".1f"), (2, "event_rate", ".1%")):
+            vals = sub[col_name].astype(float)
+            fig.add_trace(go.Scatter(x=x, y=vals, mode="markers", marker={"size": 9, "color": c, "symbol": DOMAIN_SYMBOL[d]},
+                                     showlegend=False, hovertemplate=f"Frö %{{x}}<br>%{{y:{fmt}}}<extra></extra>"), row=row, col=i)
+            m = float(vals.mean())
+            fig.add_hline(y=m, line_dash="dot", line_color=hex_to_rgba(c, 0.6), row=row, col=i)
+    apply_chart_theme(fig, theme, height=520, legend="none", margin={"l": 64, "r": 16, "t": 40, "b": 48})
+    fig.update_yaxes(title_text="Median observerad tid (mån)", row=1, col=1)
+    fig.update_yaxes(title_text="Andel med händelse", row=2, col=1)
+    fig.update_yaxes(tickformat=".1%", row=2)
+    fig.update_xaxes(type="category")
+    fig.update_xaxes(title_text="Simuleringsfrö", row=2)
+    for ann in fig.layout.annotations:
+        ann.font = {"size": 13, "color": get_color("text_primary", theme)}
+    return fig
+
+
+def render() -> None:
+    theme = current_theme()
     render_page_header(
-        SWEDISH_LABELS["eyebrow_validation"],
+        "Validering · Modellvalidering",
         SWEDISH_LABELS["nav_model_validation"],
-        SWEDISH_LABELS["model_validation_lead"],
+        "Hur väl fungerar modellerna? Med simulerad data kan vi kontrollera om modellen återfinner de parametrar "
+        "som simuleringen byggde in och hur den beter sig internt. Om den fungerar på verkliga relationer går inte att "
+        "avgöra här.",
+        provenance=("simulated", "model"),
+        meta_chips=("Sanna parametrar: config/true_parameters.json", "95 % KI"),
     )
 
     try:
-        _ = load_all_domains()
         domain_results = _fit_all()
         cox_models = {d: domain_results[d]["cox"] for d in domain_results}
-        with st.spinner("Validerar modellparametrar..."):
-            validation_df = validate_against_truth(cox_models)
+        validation_df = validate_against_truth(cox_models)
     except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["mv_error_fit"],
-            e,
-            context="model_validation.render",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        safe_error(SWEDISH_LABELS["mv_error_fit"], e, context="model_validation.render")
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
     if validation_df is None or len(validation_df) == 0:
-        render_empty_state(
-            SWEDISH_LABELS["mv_empty_validation"],
-            SWEDISH_LABELS["empty_select_filters"],
-        )
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+        render_empty_state(SWEDISH_LABELS["mv_empty_validation"], SWEDISH_LABELS["empty_select_filters"])
+        render_page_footer([SWEDISH_LABELS["data_source"]])
         st.stop()
 
-    # Domain filter
-    domain_filter = st.radio(
-        SWEDISH_LABELS["mv_radio_show_domain"],
-        ["Alla", "Romantisk", "Arbetsplats", "Vänskap"],
-        horizontal=True,
+    # --- Evidence overview -------------------------------------------------
+    e1, e2, e3 = st.columns(3, gap="medium")
+    with e1:
+        st.markdown(_evidence_card("Återfinning av parametrar", status_badge_html("Genomförd", "success"),
+                                   "Jämför skattade log-riskkvoter med de värden simuleringen använde. Visar att skattningen fungerar när modellen är rätt specificerad."),
+                    unsafe_allow_html=True)
+    with e2:
+        st.markdown(_evidence_card("Intern diagnostik", status_badge_html("Genomförd", "success"),
+                                   "Kalibrering, diskriminering och test av proportionella risker på samma data som modellen anpassades till. Ger optimistiska värden."),
+                    unsafe_allow_html=True)
+    with e3:
+        st.markdown(_evidence_card("Extern validering", status_badge_html("Inte möjlig", "warning"),
+                                   "Kräver verklig individdata om svenska relationer, som inte används i projektet. Inget resultat på sidan ska läsas som extern validering."),
+                    unsafe_allow_html=True)
+
+    # --- A. Parameter recovery --------------------------------------------
+    render_section_heading(
+        "A. Återfinning av kända parametrar",
+        "Varje punkt är en kovariat. Nära diagonalen betyder att modellen skattar det värde simuleringen byggde in.",
+        eyebrow="Simuleringskontroll",
+    )
+    domain_filter = st.segmented_control(
+        SWEDISH_LABELS["mv_radio_show_domain"], ["Alla"] + [DOMAIN_LABELS[d] for d in DOMAINS], default="Alla",
         key="mv_domain_filter",
-    )
-
-    # Apply filter
+    ) or "Alla"
+    vdf = validation_df.copy()
     if domain_filter != "Alla":
-        domain_map = {"Romantisk": "romantisk", "Arbetsplats": "arbetsplats", "Vänskap": "vanskap"}
-        validation_df = validation_df[validation_df["domain"] == domain_map[domain_filter]].copy()
-
-    if len(validation_df) == 0:
-        render_empty_state(
-            SWEDISH_LABELS["mv_empty_domain"],
-            SWEDISH_LABELS["empty_select_filters"],
-        )
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
-
-    # --- Visual 11: Coverage probability summary ---
-    total = int(len(validation_df))
-    covered = int(validation_df["truth_in_ci"].sum()) if "truth_in_ci" in validation_df.columns else 0
-    pct = (covered / total * 100) if total > 0 else 0.0
-
-    if pct > 85:
-        render_alert_card(
-            "success",
-            "Täckningsgrad",
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom det skattade 95%-osäkerhetsintervallet.",
-        )
-    elif pct > 70:
-        render_alert_card(
-            "warning",
-            "Täckningsgrad",
-            f"Av {total} parametrar faller {covered} ({pct:.0f}%) inom intervallet — något lägre än förväntat.",
-        )
-    else:
-        render_alert_card(
-            "danger",
-            "Täckningsgrad",
-            f"Av {total} parametrar faller bara {covered} ({pct:.0f}%) inom intervallet. Modellen kan ha systematiska problem.",
-        )
-
-    # --- Scatter: True vs estimated ---
-    scatter_df = validation_df.copy()
+        rev = {v: k for k, v in DOMAIN_LABELS.items()}
+        vdf = vdf[vdf["domain"] == rev[domain_filter]].copy()
     for col in ["true_log_hr", "estimated_log_hr", "estimated_ci_lower", "estimated_ci_upper"]:
-        if col in scatter_df.columns:
-            scatter_df[col] = pd.to_numeric(scatter_df[col], errors="coerce")
-    scatter_df = scatter_df.replace([np.inf, -np.inf], np.nan).dropna(
-        subset=["true_log_hr", "estimated_log_hr"]
-    )
-
-    if len(scatter_df) == 0:
-        render_empty_state(
-            SWEDISH_LABELS["mv_empty_scatter"],
-            SWEDISH_LABELS["empty_select_filters"],
-        )
+        vdf[col] = pd.to_numeric(vdf[col], errors="coerce")
+    vdf = vdf.replace([np.inf, -np.inf], np.nan).dropna(subset=["true_log_hr", "estimated_log_hr"])
+    if len(vdf) == 0:
+        render_empty_state(SWEDISH_LABELS["mv_empty_domain"], SWEDISH_LABELS["empty_select_filters"])
     else:
-        render_card_header(
-            SWEDISH_LABELS["mv_scatter_card_title"],
-            SWEDISH_LABELS["mv_scatter_card_sub"],
-            tag=SWEDISH_LABELS["mv_scatter_tag"],
-        )
-        fig = go.Figure()
-
-        # Determine bounds for diagonal
-        lo = float(
-            np.nanmin(
-                np.concatenate(
-                    [scatter_df["true_log_hr"].values, scatter_df["estimated_log_hr"].values]
-                )
-            )
-        )
-        hi = float(
-            np.nanmax(
-                np.concatenate(
-                    [scatter_df["true_log_hr"].values, scatter_df["estimated_log_hr"].values]
-                )
-            )
-        )
-        pad = 0.1 * max(1e-6, (hi - lo))
-        lo -= pad
-        hi += pad
-
-        # Domain-colored points with optional error bars
-        for domain, dlabel in DOMAIN_LABELS.items():
-            sub = scatter_df[scatter_df["domain"] == domain].copy()
-            if len(sub) == 0:
-                continue
-            color = get_color(DOMAIN_TOKENS[domain], theme)
-
-            yerr = None
-            if "estimated_ci_lower" in sub.columns and "estimated_ci_upper" in sub.columns:
-                sub = sub.dropna(subset=["estimated_ci_lower", "estimated_ci_upper"], how="any")
-                if len(sub) > 0:
-                    yerr = dict(
-                        type="data",
-                        symmetric=False,
-                        array=(sub["estimated_ci_upper"] - sub["estimated_log_hr"]).clip(lower=0).values,
-                        arrayminus=(sub["estimated_log_hr"] - sub["estimated_ci_lower"]).clip(lower=0).values,
-                        thickness=1,
-                        width=0,
-                        color=hex_to_rgba(color, 0.5),
-                    )
-
-            fig.add_trace(
-                go.Scatter(
-                    x=sub["true_log_hr"],
-                    y=sub["estimated_log_hr"],
-                    mode="markers",
-                    name=dlabel,
-                    marker=dict(size=9, color=color, line=dict(width=0)),
-                    error_y=yerr,
-                    hovertemplate=(
-                        "Domän: %{fullData.name}<br>"
-                        "Kovariat: %{customdata[0]}<br>"
-                        "Sant: %{x:.3f}<br>"
-                        "Skattat: %{y:.3f}<extra></extra>"
-                    ),
-                    customdata=np.stack([sub["covariate"].astype(str).values], axis=1),
-                )
-            )
-
-        # Diagonal reference line
-        fig.add_trace(
-            go.Scatter(
-                x=[lo, hi],
-                y=[lo, hi],
-                mode="lines",
-                name="Perfekt överensstämmelse",
-                line=dict(color=get_color("text_tertiary", theme), dash="dot", width=1.5),
-                hoverinfo="skip",
-                showlegend=False,
-            )
-        )
-
-        fig.update_layout(
-            **get_plotly_base_layout(theme),
-            title="Sant mot skattat log(RK)",
-            xaxis_title="Sant log(RK)",
-            yaxis_title="Skattat log(RK)",
-            height=420,
-            margin=dict(l=50, r=20, t=50, b=50),
-            legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
-        )
-        fig.update_xaxes(range=[lo, hi])
-        fig.update_yaxes(range=[lo, hi])
-
-        render_plotly_chart_box(
-            fig,
-            caption="Punkter nära diagonalen innebär god återfinning av sanna log(RK).",
-            filename="validering_scatter",
-            theme=theme,
-        )
-
-    with st.expander("Hur fungerar valideringen?"):
-        st.markdown("""
-**Vad mäter vi?**
-
-Eftersom vi använder simulerad data med kända "sanna" värden, kan vi kontrollera
-hur väl modellen återfinner dessa värden.
-
-**Sant mot skattat diagram:**
-- Varje punkt representerar en faktor: det sanna värdet (x) mot det skattade värdet (y)
-- Punkter nära diagonalen = modellen träffar rätt
-- Felstaplar visar osäkerhetsmarginalen
-- Färger visar olika domäner (romantisk, arbetsplats, vänskap)
-
-**Täckningsgrad:**
-- Andelen faktorer där det sanna värdet hamnar inom osäkerhetsmarginalen
-- Förväntat: 95% (om modellen är korrekt)
-- >85%: God modell
-- 70-85%: Acceptabel
-- <70%: Systematiska problem
-
-**Valideringstabell:**
-- Grön rad: Sant värde inom marginalen
-- Röd rad: Sant värde utanför marginalen
-        """)
-
-    # --- Styled validation table ---
-    table_df = validation_df.copy()
-    table_df = table_df.rename(
-        columns={
-            "domain": "Domän",
-            "covariate": "Kovariat",
-            "true_log_hr": "Sant log(RK)",
-            "estimated_log_hr": "Skattat log(RK)",
-            "abs_error": "Absolut fel",
-            "truth_in_ci": "Sanning i KI",
-        }
-    )
-    show_cols = ["Domän", "Kovariat", "Sant log(RK)", "Skattat log(RK)", "Absolut fel", "Sanning i KI"]
-    for c in show_cols:
-        if c not in table_df.columns:
-            render_alert_card(
-                "warning",
-                "Tabellfel",
-                "Valideringstabellen saknar förväntade kolumner.",
-            )
-            break
-    else:
-        styled = table_df[show_cols].style.format(
+        total = int(len(vdf))
+        covered = int(vdf["truth_in_ci"].sum())
+        k1, k2, k3 = st.columns(3, gap="medium")
+        with k1:
+            render_kpi_card("Sant värde inom 95 % KI", f"{covered} av {total}", footnote=f"Täckning {fmt_pct(covered / total)}. Förväntat omkring 95 % om skattningen är väntevärdesriktig.")
+        with k2:
+            render_kpi_card("Medelabsolutfel", fmt_num(vdf["abs_error"].mean(), 3), unit="log(RK)", footnote="Genomsnittligt avstånd mellan skattat och sant värde.")
+        with k3:
+            render_kpi_card("Största fel", fmt_num(vdf["abs_error"].max(), 3), unit="log(RK)",
+                            footnote=COVARIATE_LABELS.get(vdf.loc[vdf["abs_error"].idxmax(), "covariate"], ""))
+        ca, cb = st.columns([1, 1], gap="large")
+        with ca:
+            render_chart(_recovery_scatter(vdf, theme), title="Sant mot skattat",
+                         note="Lodräta streck: 95 % KI för skattningen.", filename="validering_sant_mot_skattat",
+                         key=f"mv_scatter_{theme}_{domain_filter}")
+        with cb:
+            render_chart(_error_plot(vdf, theme), title="Skattningsfel per kovariat",
+                         note="Ett intervall som korsar nollinjen innehåller det sanna värdet.", filename="validering_fel",
+                         key=f"mv_err_{theme}_{domain_filter}")
+        tbl = pd.DataFrame(
             {
-                "Sant log(RK)": "{:.3f}",
-                "Skattat log(RK)": "{:.3f}",
-                "Absolut fel": "{:.3f}",
-            },
-            na_rep="—",
+                "Domän": [DOMAIN_LABELS[d] for d in vdf["domain"]],
+                "Kovariat": [COVARIATE_LABELS.get(c, c) for c in vdf["covariate"]],
+                "Sant log(RK)": [fmt_num(v, 3) for v in vdf["true_log_hr"]],
+                "Skattat log(RK)": [fmt_num(v, 3) for v in vdf["estimated_log_hr"]],
+                "95 % KI": [fmt_interval(a, b, decimals=3) for a, b in zip(vdf["estimated_ci_lower"], vdf["estimated_ci_upper"])],
+                "Absolut fel": [fmt_num(v, 3) for v in vdf["abs_error"]],
+                "Inom KI": [status_badge_html("Ja", "success") if b else status_badge_html("Nej", "danger") for b in vdf["truth_in_ci"]],
+            }
         )
-        # Apply row coloring based on original truth_in_ci column (now renamed)
-        styled = styled.apply(
-            lambda r: [
-                f"background-color: {get_color('success_bg', theme)}"
-                if bool(r["Sanning i KI"])
-                else f"background-color: {get_color('danger_bg', theme)}"
-            ]
-            * len(r),
-            axis=1,
-        )
-        st.dataframe(styled, use_container_width=True, hide_index=True)
+        with st.expander("Tabell över alla parametrar"):
+            render_table(tbl, numeric_cols=["Sant log(RK)", "Skattat log(RK)", "95 % KI", "Absolut fel"], html_cols=["Inom KI"],
+                         download_name="modellvalidering.csv", download_df=vdf)
 
-        # CSV download
-        csv_data = table_df[show_cols].to_csv(index=False).encode("utf-8")
-        st.download_button(
-            SWEDISH_LABELS["download_csv"],
-            csv_data,
-            file_name="modellvalidering.csv",
-            mime="text/csv",
-        )
-
-    # --- Visual 12: Sensitivity strip plot ---
-    render_card_header(
-        SWEDISH_LABELS["mv_sensitivity_card_title"],
-        SWEDISH_LABELS["mv_sensitivity_card_sub"],
-        tag=SWEDISH_LABELS["mv_sensitivity_tag"],
+    # --- B. Internal diagnostics ------------------------------------------
+    render_section_heading(
+        "B. Intern diagnostik",
+        "Utvärdering på samma simulerade data som modellen anpassades till. Värdena är därför optimistiska.",
+        eyebrow="Kalibrering och diskriminering",
     )
+    tab_cal, tab_c, tab_ph = st.tabs(["Kalibrering", "Diskriminering (C-index)", "Proportionella risker"])
+    with tab_cal:
+        f1, f2 = render_filter_bar([1, 1])
+        with f1:
+            cal_domain = st.selectbox("Domän", DOMAINS, format_func=lambda d: DOMAIN_LABELS[d], key="mv_cal_domain")
+        with f2:
+            cal_h = st.selectbox("Tidshorisont", [12, 36, 60, 120], index=2,
+                                 format_func=lambda h: {12: "1 år", 36: "3 år", 60: "5 år", 120: "10 år"}[h], key="mv_cal_h")
+        try:
+            cal = _calibration(cal_domain, cal_h)
+            render_chart(
+                _calibration_figure(cal, theme, cal_domain, cal_h),
+                title="Predikterad mot observerad överlevnad per riskdecil",
+                subtitle="Relationerna delas i tio lika stora grupper efter modellens predikterade överlevnad.",
+                note="Punkter på diagonalen betyder att modellens sannolikheter stämmer med Kaplan-Meier i gruppen. Lodräta streck: 95 % KI.",
+                source="simulerad individdata, apparent (intern) kalibrering",
+                filename="kalibrering", key=f"mv_cal_{theme}_{cal_domain}_{cal_h}",
+            )
+            cal_tbl = pd.DataFrame(
+                {
+                    "Riskgrupp": cal["group"].astype(str),
+                    "N": [fmt_int(v) for v in cal["n"]],
+                    "Predikterad": [fmt_pct(v, 1) for v in cal["predicted"]],
+                    "Observerad": [fmt_pct(v, 1) for v in cal["observed"]],
+                    "95 % KI": [fmt_interval(a, b, kind="pct", decimals=1) for a, b in zip(cal["observed_ci_lower"], cal["observed_ci_upper"])],
+                    "Skillnad": [f"{fmt_num((o - p) * 100, 1)} p.e." for o, p in zip(cal["observed"], cal["predicted"])],
+                }
+            )
+            with st.expander("Kalibreringstabell"):
+                render_table(cal_tbl, numeric_cols=["N", "Predikterad", "Observerad", "95 % KI", "Skillnad"],
+                             download_name=f"kalibrering_{cal_domain}_{cal_h}.csv", download_df=cal)
+        except Exception as e:
+            safe_warning("Kalibreringen kunde inte beräknas för valt urval.", e, context="model_validation.calibration")
+    with tab_c:
+        rows = []
+        for d in DOMAINS:
+            cox = domain_results[d]["cox"]
+            rows.append({"Domän": DOMAIN_LABELS[d], "C-index": fmt_num(cox.concordance_index_, 3),
+                         "Observationer": fmt_int(cox._n_examples), "Händelser": fmt_int(cox.event_observed.sum()),
+                         "Kovariater": str(len(cox.params_))})
+        render_table(pd.DataFrame(rows), numeric_cols=["C-index", "Observationer", "Händelser", "Kovariater"],
+                     caption="Harrells konkordansindex (apparent)",
+                     note="C-index är andelen jämförbara par där modellen rangordnar risken rätt. 0,5 motsvarar slump och 1 perfekt rangordning. "
+                          "Romantisk modell innehåller även kontrollvariabeln äktenskap eller samboskap.")
+    with tab_ph:
+        rows = []
+        for d in DOMAINS:
+            ph = domain_results[d]["ph"]["ph_test_results"]
+            for _, r in ph.iterrows():
+                rows.append({"Domän": DOMAIN_LABELS[d], "Kovariat": COVARIATE_LABELS.get(r["covariate"], r["covariate"]),
+                             "p-värde": fmt_p(r["p_value"]),
+                             "Bedömning": status_badge_html("Avvikelse (p < 0,05)", "warning") if r["violated"] else status_badge_html("Ingen tydlig avvikelse", "neutral")})
+        render_table(pd.DataFrame(rows), numeric_cols=["p-värde"], html_cols=["Bedömning"],
+                     caption="Schoenfeld-baserat test (rangtransformerad tid)",
+                     note="Med 10 000 observationer blir små avvikelser signifikanta. En avvikelse betyder att riskkvoten varierar över tid.")
 
-    with st.expander("Vad mäter sensitivitetsanalysen?"):
-        st.markdown("""
-**Varför behövs sensitivitetsanalys?**
-
-Simulerad data beror på slumpmässiga startvärden (frön). Om resultaten varierar
-kraftigt mellan olika frön kan vi inte lita på dem. Sensitivitetsanalysen visar
-hur stabila våra skattningar är.
-
-**Så tolkar du diagrammet:**
-
-| Observation | Tolkning |
-|-------------|----------|
-| Punkter tätt samlade | Stabila resultat — vi kan lita på dem |
-| Punkter utspridda | Instabila resultat — större osäkerhet |
-| Streckad linje | Huvudsimuleringen (frö 42) — referensvärde |
-
-**Vad visar varje punkt?**
-Varje punkt representerar median varaktighet från en oberoende simulering
-med olika slumpmässigt frö. Om alla punkter ligger nära varandra betyder
-det att resultaten inte beror på slumpen i simuleringen.
-
-**Exempel:**
-Om romantiska relationer visar median 68-72 månader över 5 simuleringar
-(spridning 4 månader), är skattningen stabil.
-
-Om spridningen vore 50-90 månader skulle vi behöva ifrågasätta modellens
-tillförlitlighet.
-
-**Regel för stabilitet:**
-- Spridning < 10% av medianen = Stabil modell
-- Spridning 10-20% = Acceptabel
-- Spridning > 20% = Potentiella problem
-        """)
-
+    # --- C. Seeds -----------------------------------------------------------
+    render_section_heading(
+        "C. Stabilitet över simuleringsfrön",
+        "Simuleringen kördes med fem slumpfrön. Små skillnader mellan frön betyder att resultaten inte hänger på ett enskilt utfall av slumpen.",
+        eyebrow="Sensitivitetsanalys",
+    )
     try:
         sens = _load_sensitivity()
     except Exception as e:
-        safe_warning(
-            "Sensitivitetsfil saknas eller kunde inte läsas.",
-            e,
-            context="model_validation.load_sensitivity",
+        safe_warning("Sensitivitetsfil saknas eller kunde inte läsas.", e, context="model_validation.load_sensitivity")
+        sens = None
+    if sens is not None and {"seed", "domain", "median_duration", "event_rate"}.issubset(sens.columns):
+        sens = sens.copy()
+        for c in ("seed", "median_duration", "event_rate"):
+            sens[c] = pd.to_numeric(sens[c], errors="coerce")
+        sens = sens.dropna(subset=["seed", "domain", "median_duration"])
+        render_chart(
+            _seed_figure(sens, theme), title="Utfall per simuleringsfrö",
+            note="Median observerad tid är medianen av registrerad tid inklusive censurerade relationer, inte Kaplan-Meier-medianen. "
+                 "Prickad linje: medelvärde över frön. C-index per frö sparas inte av simuleringen och kan därför inte visas.",
+            source="data/simulated/sensitivity_summary.csv", filename="sensitivitet_fron", key=f"mv_seed_{theme}",
         )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
+        srows = []
+        for d in DOMAINS:
+            sub = sens[sens["domain"] == d]
+            m = sub["median_duration"]
+            srows.append({"Domän": DOMAIN_LABELS[d], "Frön": str(len(sub)),
+                          "Median observerad tid": f"lägst {fmt_num(m.min(), 1)}, högst {fmt_num(m.max(), 1)} mån",
+                          "Relativ spridning": fmt_pct((m.max() - m.min()) / m.mean(), 1),
+                          "Andel med händelse": f"lägst {fmt_pct(sub['event_rate'].min(), 1)}, högst {fmt_pct(sub['event_rate'].max(), 1)}"})
+        render_table(pd.DataFrame(srows), numeric_cols=["Frön", "Relativ spridning"], caption="Spridning mellan frön (lägsta och högsta värde)")
+    else:
+        render_empty_state("Sensitivitetsdata saknas", "Kör python scripts/simulate_swedish.py för att skapa sensitivity_summary.csv.")
 
-    needed_cols = {"seed", "domain", "median_duration"}
-    if not needed_cols.issubset(set(sens.columns)):
-        render_error_card(
-            SWEDISH_LABELS["error_load_failed"],
-            "Sensitivitetsdata saknar förväntade kolumner.",
-        )
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
-
-    sens = sens.copy()
-    sens["seed"] = pd.to_numeric(sens["seed"], errors="coerce")
-    sens["median_duration"] = pd.to_numeric(sens["median_duration"], errors="coerce")
-    sens = sens.dropna(subset=["seed", "domain", "median_duration"])
-
-    fig_s = make_subplots(
-        rows=1,
-        cols=3,
-        shared_yaxes=True,
-        subplot_titles=[DOMAIN_LABELS["romantisk"], DOMAIN_LABELS["arbetsplats"], DOMAIN_LABELS["vanskap"]],
+    # --- D. External -------------------------------------------------------
+    render_section_heading("D. Extern validering", eyebrow="Inte genomförd")
+    render_notice(
+        "warning",
+        "Simulerade data uppfyller modellernas antaganden per konstruktion. Verklig individdata skulle sannolikt ge bredare "
+        "konfidensintervall, sämre kalibrering och lägre C-index. Jämförelserna mot SCB:s aggregat på sidan SCB Aggregatdata "
+        "visar att simuleringens nivåer är rimliga, men de är inte en validering av individuella prediktioner.",
+        title="Varför extern validering saknas",
     )
 
-    domains = ["romantisk", "arbetsplats", "vanskap"]
-    for i, domain in enumerate(domains, start=1):
-        sub = sens[sens["domain"] == domain].copy()
-        if len(sub) == 0:
-            continue
-        color = get_color(DOMAIN_TOKENS[domain], theme)
+    render_methodology_panel(
+        "Metod och tolkning",
+        """
+**Återfinning.** Sanna log-riskkvoter lagras i config/true_parameters.json och hålls åtskilda från
+skattningen. Täckningen är andelen parametrar där det sanna värdet ligger inom skattningens 95 % intervall;
+med få parametrar varierar den slumpmässigt kring 95 %.
 
-        # Dots per seed (jitter x around each seed index position)
-        sub = sub.sort_values("seed")
-        x = sub["seed"].astype(int).astype(str)
-        fig_s.add_trace(
-            go.Scatter(
-                x=x,
-                y=sub["median_duration"],
-                mode="markers",
-                marker=dict(size=9, color=color),
-                showlegend=False,
-                hovertemplate="Frö: %{x}<br>Median: %{y:.1f} mån<extra></extra>",
-            ),
-            row=1,
-            col=i,
-        )
+**Kalibrering** jämför modellens predikterade överlevnad vid en horisont med Kaplan-Meier i tio
+riskgrupper. Eftersom samma data används för anpassning och utvärdering är detta apparent kalibrering.
 
-        # Horizontal line at seed=42 value
-        ref = sub[sub["seed"] == 42]
-        if len(ref) > 0:
-            yref = float(ref["median_duration"].iloc[0])
-            fig_s.add_trace(
-                go.Scatter(
-                    x=list(x.unique()),
-                    y=[yref] * len(x.unique()),
-                    mode="lines",
-                    line=dict(color=hex_to_rgba(color, 0.6), dash="dot", width=2),
-                    showlegend=False,
-                    hoverinfo="skip",
-                ),
-                row=1,
-                col=i,
-            )
+**C-index** (Harrell) mäter rangordning, inte kalibrering. En modell kan rangordna bra men ge fel nivåer.
 
-        fig_s.update_xaxes(title_text="Simuleringsfrö", row=1, col=i)
-
-    fig_s.update_layout(
-        **get_plotly_base_layout(theme),
-        title="Stabilitet över 5 simuleringar",
-        yaxis_title="Median varaktighet (månader)",
-        height=420,
-        margin=dict(l=50, r=20, t=60, b=50),
+**Frön.** Sensitivitetsfilen innehåller median observerad tid och andel med händelse per frö. De beskriver
+datans stabilitet, inte modellens prestanda.
+""",
     )
 
-    render_plotly_chart_box(
-        fig_s,
-        caption="Varje punkt: oberoende simulering. Smal spridning = stabil medianvaraktighet.",
-        filename="sensitivitet",
-        theme=theme,
+    render_page_footer(
+        [SWEDISH_LABELS["data_source"], "Sanna parametrar: config/true_parameters.json"],
+        period=SIMULATED_PERIOD_NOTE,
+        observations="10 000 per domän, 5 simuleringsfrön",
+        model=MODEL_LABELS["cox"],
     )
-
-    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)

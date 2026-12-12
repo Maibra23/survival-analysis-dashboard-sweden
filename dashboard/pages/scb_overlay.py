@@ -1,29 +1,43 @@
+"""SCB Aggregatdata: observed Swedish aggregate statistics and calibration checks.
+
+Every figure states source, period, population, unit and whether the data
+are observed (SCB) or simulated. Aggregate agreement supports the plausibility
+of the simulation's levels; it is not validation of individual predictions.
+"""
+
 import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import streamlit as st
-import plotly.graph_objects as go
-import pandas as pd
-from config.constants import SWEDISH_LABELS
-from config.ui_constants import APP_VERSION
-from dashboard.components.layout import (
-    render_alert_card,
-    render_card_header,
-    render_error_card,
-    render_footer_note,
-    render_page_header,
-    render_plotly_chart_box,
-)
-from dashboard.components.security import safe_error, safe_warning
-from dashboard.components.theme import get_color, get_plotly_base_layout, hex_to_rgba, normalize_theme
 
 import numpy as np
-from pathlib import Path as _Path
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
 
+from config.constants import SWEDISH_LABELS
+from config.ui_constants import SCB_SOURCE_NOTE
+from dashboard.components.charts import apply_chart_theme
+from dashboard.components.formatting import fmt_int, fmt_num, fmt_pct
+from dashboard.components.layout import (
+    provenance_chips_html,
+    render_chart,
+    render_methodology_panel,
+    render_notice,
+    render_page_footer,
+    render_page_header,
+    render_section_heading,
+    render_table,
+)
+from dashboard.components.security import safe_error, safe_warning
+from dashboard.components.theme import current_theme, get_color, hex_to_rgba
 from scripts.loader import load_all_domains
 
-
-_RAW = _Path(__file__).resolve().parents[2] / "data" / "raw"
+_RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
+MONTHS_SV = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+EDU_CATEGORIES = ["Grundskola", "Gymnasium", "Högskola kort", "Högskola lång"]
+AGE_ORDER = ["-19", "20-24", "25-29", "30-34", "35-39", "40-44", "45-49", "50-54", "55-59", "60-64"]
 
 
 @st.cache_data(show_spinner="Laddar SCB-data...")
@@ -51,352 +65,256 @@ def _load_simulated() -> pd.DataFrame:
     return load_all_domains()
 
 
-def render() -> None:
-    theme = normalize_theme(st.session_state.get("theme", "light"))
-    render_page_header(
-        SWEDISH_LABELS["eyebrow_scb"],
-        SWEDISH_LABELS["nav_scb_overlay"],
-        SWEDISH_LABELS["scb_page_lead"],
+def _meta(kinds, source: str, period: str, population: str, unit: str) -> None:
+    """Metadata block for a figure: provenance chips and a definition list."""
+    st.markdown(
+        provenance_chips_html(kinds)
+        + '<dl class="sa-stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:8px;border-top:none;padding-top:4px">'
+        f"<div><dt>Källa</dt><dd style='font-family:var(--sa-font-sans)'>{source}</dd></div>"
+        f"<div><dt>Period</dt><dd style='font-family:var(--sa-font-sans)'>{period}</dd></div>"
+        f"<div><dt>Population</dt><dd style='font-family:var(--sa-font-sans)'>{population}</dd></div>"
+        f"<div><dt>Enhet</dt><dd style='font-family:var(--sa-font-sans)'>{unit}</dd></div></dl>",
+        unsafe_allow_html=True,
     )
 
-    with st.expander("Hur använder jag denna sida?", expanded=False):
-        st.markdown("""
-**Syftet med SCB-jämförelsen:**
 
-Vår analysmodell bygger på simulerad data som är kalibrerad mot verkliga svenska
-förhållanden. Denna sida låter dig verifiera att simuleringen representerar
-verkligheten korrekt.
+def _years(series: pd.Series) -> str:
+    y = pd.to_numeric(series, errors="coerce").dropna().astype(int)
+    if len(y) == 0:
+        return "saknas"
+    return f"{y.min()}" if y.min() == y.max() else f"{y.min()} till och med {y.max()}"
 
-**De fyra jämförelserna:**
 
-1. **Utbildningsfördelning**
-   - *Fråga:* Har simuleringen rätt mix av utbildningsnivåer?
-   - *Viktigt eftersom:* Utbildning påverkar både äktenskapsålder och skilsmässorisk
-   - *Så tolkar du:* Staplar nära varandra = god kalibrering
-
-2. **Skilsmässor per åldersgrupp**
-   - *Fråga:* Matchar simuleringens åldersfördelning verkligheten?
-   - *Viktigt eftersom:* Skilsmässomönster varierar kraftigt med ålder
-   - *Så tolkar du:* Mörkare färger visar fler skilsmässor
-
-3. **Giftermål och skilsmässor per månad**
-   - *Fråga:* Fångar modellen säsongsvariationer?
-   - *Viktigt eftersom:* Visar externa faktorer (pandemi, säsong)
-   - *Så tolkar du:* Toppar i juni-augusti = sommarbröllop
-
-4. **Äktenskapets medelvaraktighet**
-   - *Fråga:* Stämmer simuleringens varaktigheter med verkligheten?
-   - *Viktigt eftersom:* Direkt validering av modellens kärnresultat
-   - *Så tolkar du:* Trend uppåt = par väntar längre innan skilsmässa
-
-**Praktiska tolkningsexempel:**
-
-| Observation | Tolkning |
-|-------------|----------|
-| Simuleringen visar 28% högskoleutbildade, SCB visar 30% | Acceptabelt — 2 procentenheters avvikelse |
-| Åldersgrupp 35-44 har flest skilsmässor | Matchar kända mönster — modellen fångar verkligheten |
-| Dipp i giftermål 2020 | Pandemieffekt synlig i SCB-data |
-| Medelvaraktighet ~11.5 år | Jämför med simuleringens medianskattningar |
-
-**Datakällor:**
-- SCB Utbildningsregistret (UF0506)
-- SCB Befolkningsstatistik (BE0101)
-- SCB Statistikdatabasen via pxweb API
-        """)
-
-    base_layout = get_plotly_base_layout(theme)
-
-    # --- Visual 13: Education distribution comparison ---
-    render_card_header(SWEDISH_LABELS["scb_education_header"], tag="SCB")
+def _section_education(theme: str, sim: pd.DataFrame) -> None:
+    render_section_heading(
+        "Utbildningsnivå: SCB jämfört med simuleringen",
+        "Har den simulerade populationen en rimlig fördelning av utbildningsnivåer?",
+        eyebrow="Kalibreringskontroll 1",
+    )
     try:
         edu = _load_education()
     except Exception as e:
-        safe_warning(
-            "Datafil saknas: scb_education_levels.csv.",
-            e,
-            context="scb_overlay.load_education",
-        )
-        edu = None
+        safe_warning("Datafilen för utbildningsnivå saknas.", e, context="scb_overlay.load_education")
+        return
+    code_map = {1: "Grundskola", 2: "Grundskola", 3: "Gymnasium", 4: "Gymnasium", 5: "Högskola kort", 6: "Högskola lång"}
+    edu = edu.copy()
+    edu["utbildningsnivå"] = pd.to_numeric(edu["utbildningsnivå"], errors="coerce")
+    edu["Antal"] = pd.to_numeric(edu["Antal"], errors="coerce")
+    edu = edu.dropna(subset=["utbildningsnivå", "Antal"])
+    edu["Niva"] = edu["utbildningsnivå"].astype(int).map(code_map)
+    edu = edu.dropna(subset=["Niva"])
+    scb_counts = edu.groupby("Niva")["Antal"].sum()
+    scb_prop = (scb_counts / scb_counts.sum()).to_dict()
+    if "education_level" not in sim.columns:
+        render_notice("warning", "Simulerad data saknar kolumnen education_level.")
+        return
+    sim_map = {"grundskola": "Grundskola", "gymnasium": "Gymnasium", "hogskola_kort": "Högskola kort", "hogskola_lang": "Högskola lång"}
+    sim_counts = sim["education_level"].dropna().astype(str).value_counts(normalize=True).to_dict()
+    sim_prop: dict = {}
+    for k, v in sim_counts.items():
+        if k in sim_map:
+            sim_prop[sim_map[k]] = sim_prop.get(sim_map[k], 0.0) + float(v)
+    n_sim = int(sim["education_level"].notna().sum())
+    scb_vals = [float(scb_prop.get(c, 0.0)) for c in EDU_CATEGORIES]
+    sim_vals = [float(sim_prop.get(c, 0.0)) for c in EDU_CATEGORIES]
 
-    try:
-        sim = _load_simulated()
-    except Exception as e:
-        safe_error(
-            SWEDISH_LABELS["scb_error_simulated"],
-            e,
-            context="scb_overlay.load_simulated",
-        )
-        render_error_card(SWEDISH_LABELS["error_load_failed"], str(e))
-        render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
-        st.stop()
+    fig = go.Figure()
+    fig.add_trace(go.Bar(y=EDU_CATEGORIES, x=scb_vals, orientation="h", name="SCB, observerad",
+                         marker_color=get_color("prov_observed", theme), hovertemplate="SCB: %{x:.1%}<extra>%{y}</extra>"))
+    fig.add_trace(go.Bar(y=EDU_CATEGORIES, x=sim_vals, orientation="h", name="Simulerad",
+                         marker_color=hex_to_rgba(get_color("prov_simulated", theme), 0.85),
+                         marker_pattern_shape="/", hovertemplate="Simulerad: %{x:.1%}<extra>%{y}</extra>"))
+    apply_chart_theme(fig, theme, height=340, x_title="Andel av populationen")
+    fig.update_layout(barmode="group", bargap=0.25)
+    fig.update_xaxes(tickformat=".0%", rangemode="tozero")
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    c1, c2 = st.columns([1, 1], gap="large")
+    with c1:
+        render_chart(fig, filename="scb_utbildning", key=f"scb_edu_{theme}",
+                     note="Simulerade staplar är mönstrade så att serierna skiljs åt även utan färg.")
+    with c2:
+        tbl = pd.DataFrame({
+            "Nivå": EDU_CATEGORIES,
+            "SCB": [fmt_pct(v, 1) for v in scb_vals],
+            "Simulerad": [fmt_pct(v, 1) for v in sim_vals],
+            "Skillnad": [f"{fmt_num((b - a) * 100, 1)} p.e." for a, b in zip(scb_vals, sim_vals)],
+        })
+        render_table(tbl, numeric_cols=["SCB", "Simulerad", "Skillnad"], caption="Andel per utbildningsnivå",
+                     download_name="scb_utbildning_jamforelse.csv")
+    _meta(("observed", "simulated"),
+          "SCB UF0506 (Utbildning), egen simulering",
+          f"SCB {_years(edu['år'])}; simulerade kohorter med startår mellan 2010 och 2019",
+          f"SCB: folkmängd i åldrarna 25, 30, 35, 40, 45 och 50 år, båda könen. Simulerad: {fmt_int(n_sim)} personer i romantisk och arbetsplatsdomän",
+          "Andel (procent)")
+    st.caption("SUN-nivåerna 1 och 2 slås ihop till grundskola och 3 och 4 till gymnasium. Populationerna har olika åldersstruktur, så skillnaden är en grov kontroll.")
 
-    if edu is not None:
-        # SCB codes 1-6 -> four buckets matching simulated categories.
-        scb_code_map = {
-            1: "Grundskola",
-            2: "Grundskola",
-            3: "Gymnasium",
-            4: "Gymnasium",
-            5: "Högskola kort",
-            6: "Högskola lång",
-        }
-        edu = edu.copy()
-        edu["utbildningsnivå"] = pd.to_numeric(edu["utbildningsnivå"], errors="coerce")
-        edu["Antal"] = pd.to_numeric(edu["Antal"], errors="coerce")
-        edu = edu.dropna(subset=["utbildningsnivå", "Antal"])
-        edu["Niva"] = edu["utbildningsnivå"].astype(int).map(scb_code_map)
-        edu = edu.dropna(subset=["Niva"])
 
-        scb_counts = edu.groupby("Niva")["Antal"].sum()
-        scb_prop = (scb_counts / scb_counts.sum()).to_dict()
-
-        sim_label_map = {
-            "grundskola": "Grundskola",
-            "gymnasium": "Gymnasium",
-            "hogskola_kort": "Högskola kort",
-            "hogskola_lang": "Högskola lång",
-        }
-        if "education_level" not in sim.columns:
-            render_alert_card(
-                "warning",
-                "Kolumn saknas",
-                "Simulerad data saknar kolumnen education_level.",
-            )
-        else:
-            sim_counts = sim["education_level"].astype(str).value_counts(normalize=True).to_dict()
-            sim_prop = {}
-            for k, v in sim_counts.items():
-                lbl = sim_label_map.get(k)
-                if lbl:
-                    sim_prop[lbl] = sim_prop.get(lbl, 0.0) + float(v)
-
-            categories = ["Grundskola", "Gymnasium", "Högskola kort", "Högskola lång"]
-            scb_vals = [float(scb_prop.get(c, 0.0)) for c in categories]
-            sim_vals = [float(sim_prop.get(c, 0.0)) for c in categories]
-
-            fig_edu = go.Figure()
-            fig_edu.add_trace(
-                go.Bar(
-                    x=categories,
-                    y=scb_vals,
-                    name="SCB verklig",
-                    marker_color=hex_to_rgba(get_color("text_secondary", theme), 0.55),
-                )
-            )
-            fig_edu.add_trace(
-                go.Bar(
-                    x=categories,
-                    y=sim_vals,
-                    name="Simulerad",
-                    marker_color=get_color("accent", theme),
-                )
-            )
-            fig_edu.update_layout(
-                **base_layout,
-                barmode="group",
-                yaxis_title="Andel",
-                xaxis_title="Utbildningsnivå",
-                height=420,
-                margin=dict(l=50, r=20, t=24, b=50),
-                legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
-            )
-            fig_edu.update_yaxes(tickformat=".0%")
-            render_plotly_chart_box(
-                fig_edu,
-                caption="Källa: SCB Utbildningsregistret (UF0506). Jämför staplar för kalibrering.",
-                filename="utbildning_jamforelse",
-                theme=theme,
-            )
-
-    # --- Visual 14: Divorce-by-age heatmap ---
-    render_card_header(SWEDISH_LABELS["scb_divorce_heatmap_header"], tag="SCB")
+def _section_divorce_age(theme: str) -> None:
+    render_section_heading(
+        "Nyskilda personer efter ålder och år",
+        "Vid vilka åldrar skiljer sig flest, och har mönstret förändrats?",
+        eyebrow="Observerad statistik",
+    )
     try:
         div = _load_divorce_age()
     except Exception as e:
-        safe_warning(
-            "Datafil saknas: scb_divorce_by_age.csv.",
-            e,
-            context="scb_overlay.load_divorce_age",
+        safe_warning("Datafilen för skilsmässor efter ålder saknas.", e, context="scb_overlay.load_divorce_age")
+        return
+    div = div.copy()
+    div["år"] = pd.to_numeric(div["år"], errors="coerce")
+    div["Antal"] = pd.to_numeric(div["Antal"], errors="coerce")
+    div = div.dropna(subset=["ålder", "år", "Antal"])
+    sex = st.segmented_control("Kön", ["Båda", "Män", "Kvinnor"], default="Båda", key="scb_sex") or "Båda"
+    if sex != "Båda" and "kön" in div.columns:
+        div = div[pd.to_numeric(div["kön"], errors="coerce") == (1 if sex == "Män" else 2)]
+    agg = div.groupby(["ålder", "år"])["Antal"].sum().reset_index()
+    pivot = agg.pivot(index="ålder", columns="år", values="Antal").reindex(AGE_ORDER).fillna(0)
+    ylabels = [a.replace("-", " till ") if a != "-19" else "under 20" for a in pivot.index]
+    ylabels = [f"{a} år" for a in ylabels]
+    fig = go.Figure(
+        go.Heatmap(
+            z=pivot.values, x=[str(int(c)) for c in pivot.columns], y=ylabels,
+            colorscale=[[0.0, get_color("bg_tertiary", theme)], [1.0, get_color("accent", theme)]],
+            colorbar={"title": {"text": "Personer", "side": "right"}, "thickness": 12, "outlinewidth": 0},
+            text=[[fmt_int(v) for v in row] for row in pivot.values], texttemplate="%{text}",
+            textfont={"size": 11}, hovertemplate="Ålder: %{y}<br>År: %{x}<br>Nyskilda: %{text}<extra></extra>",
         )
-        div = None
+    )
+    apply_chart_theme(fig, theme, height=460, legend="none", x_title="År", y_title="Åldersgrupp",
+                      margin={"l": 16, "r": 16, "t": 16, "b": 56})
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_xaxes(showgrid=False)
+    render_chart(fig, filename="scb_nyskilda_alder", key=f"scb_hm_{theme}_{sex}",
+                 note="Varje cell anger antalet. Mörkare cell betyder fler personer.")
+    _meta(("observed",),
+          "SCB BE0101 (tabell CivilstandTypPar), civilstånd skild",
+          _years(div["år"]),
+          f"Hela riket, {sex.lower() if sex != 'Båda' else 'män och kvinnor'}, åldersgrupper upp till 64 år",
+          "Antal personer")
 
-    if div is not None:
-        div = div.copy()
-        div["år"] = pd.to_numeric(div["år"], errors="coerce")
-        div["Antal"] = pd.to_numeric(div["Antal"], errors="coerce")
-        div = div.dropna(subset=["ålder", "år", "Antal"])
 
-        agg = div.groupby(["ålder", "år"])["Antal"].sum().reset_index()
-        pivot = agg.pivot(index="ålder", columns="år", values="Antal").fillna(0)
-
-        age_order = ["-19", "20-24", "25-29", "30-34", "35-39", "40-44", "45-49", "50-54", "55-59", "60-64"]
-        pivot = pivot.reindex(age_order)
-
-        fig_hm = go.Figure(
-            data=go.Heatmap(
-                z=pivot.values,
-                x=[str(c) for c in pivot.columns.tolist()],
-                y=pivot.index.tolist(),
-                colorscale=[
-                    [0.0, get_color("bg_secondary", theme)],
-                    [1.0, get_color("accent", theme)],
-                ],
-                hovertemplate="Åldersgrupp: %{y}<br>År: %{x}<br>Antal: %{z}<extra></extra>",
-            )
-        )
-        fig_hm.update_layout(
-            **base_layout,
-            xaxis_title="År",
-            yaxis_title="Åldersgrupp",
-            height=480,
-            margin=dict(l=70, r=20, t=24, b=50),
-        )
-        render_plotly_chart_box(
-            fig_hm,
-            caption="Mörkare cell = fler skilsmässor. Höga värden ofta i åldersgruppen 35–49 år.",
-            filename="skilsmassa_heatmap",
-            theme=theme,
-        )
-
-    # --- Additional SCB charts: monthly marriage/divorce ---
-    render_card_header(SWEDISH_LABELS["scb_monthly_header"], tag="SCB")
+def _section_monthly(theme: str) -> None:
+    render_section_heading(
+        "Giftermål och skilsmässor per månad",
+        "Säsongsmönster och förändringar över tid, till exempel under pandemiåren.",
+        eyebrow="Observerad statistik",
+    )
     try:
-        monthly = _load_monthly()
+        m = _load_monthly()
     except Exception as e:
-        safe_warning(
-            "Datafil saknas: scb_marriage_divorce_monthly.csv.",
-            e,
-            context="scb_overlay.load_monthly",
-        )
-        monthly = None
+        safe_warning("Datafilen för månadsstatistik saknas.", e, context="scb_overlay.load_monthly")
+        return
+    m = m.copy()
+    for c in ("år", "månad", "giftermål", "skilsmässor"):
+        m[c] = pd.to_numeric(m[c], errors="coerce")
+    m = m.dropna(subset=["år", "månad", "giftermål", "skilsmässor"])
+    m["datum"] = pd.to_datetime(dict(year=m["år"].astype(int), month=m["månad"].astype(int), day=1))
+    m = m.sort_values("datum")
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.12,
+                        subplot_titles=["Giftermål per månad", "Skilsmässor per månad"])
+    series = [("giftermål", get_color("prov_observed", theme), "solid"), ("skilsmässor", get_color("friendship", theme), "dash")]
+    for i, (col, c, dash) in enumerate(series, start=1):
+        fig.add_trace(go.Scatter(x=m["datum"], y=m[col], mode="lines+markers", line={"color": c, "width": 2, "dash": dash},
+                                 marker={"size": 4}, name=col.capitalize(),
+                                 hovertemplate=f"%{{x|%Y-%m}}<br>{col.capitalize()}: %{{y:,.0f}}<extra></extra>"), row=i, col=1)
+    apply_chart_theme(fig, theme, height=520, legend="none", margin={"l": 64, "r": 16, "t": 40, "b": 48})
+    fig.update_yaxes(title_text="Antal", rangemode="tozero")
+    fig.update_xaxes(dtick="M6", tickformat="%Y-%m", row=2, col=1, title_text="Månad")
+    for ann in fig.layout.annotations:
+        ann.font = {"size": 13, "color": get_color("text_primary", theme)}
+    render_chart(fig, filename="scb_manadsstatistik", key=f"scb_month_{theme}",
+                 note="Giftermål är tydligt säsongsberoende med toppar på sommaren. Lägre nivåer 2020 och 2021 sammanfaller med pandemin.")
+    yearly = m.groupby(m["år"].astype(int))[["giftermål", "skilsmässor"]].sum().reset_index()
+    tbl = pd.DataFrame({"År": yearly["år"].astype(str), "Giftermål": [fmt_int(v) for v in yearly["giftermål"]],
+                        "Skilsmässor": [fmt_int(v) for v in yearly["skilsmässor"]],
+                        "Skilsmässor per 100 giftermål": [fmt_num(100 * s / g, 1) for s, g in zip(yearly["skilsmässor"], yearly["giftermål"])]})
+    with st.expander("Årssummor"):
+        render_table(tbl, numeric_cols=["Giftermål", "Skilsmässor", "Skilsmässor per 100 giftermål"],
+                     note="Kvoten jämför flöden samma år och är inte en andel av äktenskapen som slutar i skilsmässa.",
+                     download_name="scb_giftermal_skilsmassor_ar.csv", download_df=yearly)
+    _meta(("observed",), "SCB BE0101 (tabell ManadGiftSkilsm)", _years(m["år"]), "Hela riket", "Antal giftermål respektive skilsmässor per månad")
 
-    if monthly is not None:
-        m = monthly.copy()
-        m["år"] = pd.to_numeric(m["år"], errors="coerce")
-        m["månad"] = pd.to_numeric(m["månad"], errors="coerce")
-        m["giftermål"] = pd.to_numeric(m["giftermål"], errors="coerce")
-        m["skilsmässor"] = pd.to_numeric(m["skilsmässor"], errors="coerce")
-        m = m.dropna(subset=["år", "månad", "giftermål", "skilsmässor"])
-        m["period"] = m["år"].astype(int).astype(str) + "-" + m["månad"].astype(int).astype(str).str.zfill(2)
-        m = m.sort_values(["år", "månad"])
 
-        fig_m = go.Figure()
-        fig_m.add_trace(
-            go.Scatter(
-                x=m["period"],
-                y=m["giftermål"],
-                mode="lines",
-                name="Giftermål",
-                line=dict(color=get_color("accent", theme), width=2),
-            )
-        )
-        fig_m.add_trace(
-            go.Scatter(
-                x=m["period"],
-                y=m["skilsmässor"],
-                mode="lines",
-                name="Skilsmässor",
-                line=dict(color=get_color("friendship", theme), width=2),
-            )
-        )
-        fig_m.update_layout(
-            **base_layout,
-            xaxis_title="Månad",
-            yaxis_title="Antal",
-            height=420,
-            margin=dict(l=50, r=20, t=24, b=60),
-            legend=dict(x=0.02, y=0.98, font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
-        )
-        render_plotly_chart_box(
-            fig_m,
-            caption="Säsongsvariation och externa chocker (t.ex. pandemi) kan synas i serierna.",
-            filename="giftermal_manad",
-            theme=theme,
-        )
-
-    # --- Additional SCB charts: marriage duration ---
-    render_card_header(SWEDISH_LABELS["scb_duration_header"], tag="SCB")
+def _section_duration(theme: str) -> None:
+    render_section_heading(
+        "Äktenskapets medelvaraktighet",
+        "Genomsnittlig varaktighet för äktenskap som upplöses, enligt SCB:s tabell.",
+        eyebrow="Observerad statistik",
+    )
     try:
         dur = _load_duration()
     except Exception as e:
-        safe_warning(
-            "Datafil saknas: scb_marriage_duration.csv.",
-            e,
-            context="scb_overlay.load_duration",
-        )
-        dur = None
+        safe_warning("Datafilen för medelvaraktighet saknas.", e, context="scb_overlay.load_duration")
+        return
+    d = dur.copy()
+    col = "Äktenskapets medelvaraktighet i antal år"
+    if col not in d.columns:
+        render_notice("warning", "scb_marriage_duration.csv har oväntad kolumnstruktur.")
+        return
+    d["år"] = pd.to_numeric(d["år"], errors="coerce")
+    d[col] = pd.to_numeric(d[col], errors="coerce")
+    d = d.dropna(subset=["år", col]).sort_values("år")
+    fig = go.Figure(go.Scatter(x=d["år"].astype(int), y=d[col], mode="lines+markers",
+                               line={"color": get_color("prov_observed", theme), "width": 2.2}, marker={"size": 7},
+                               hovertemplate="År %{x}<br>Medelvaraktighet: %{y:.1f} år<extra></extra>"))
+    apply_chart_theme(fig, theme, height=340, legend="none", x_title="År", y_title="Medelvaraktighet (år)")
+    fig.update_xaxes(dtick=1)
+    lo, hi = float(d[col].min()), float(d[col].max())
+    fig.update_yaxes(range=[max(0, lo - 2), hi + 2])
+    render_chart(fig, filename="scb_medelvaraktighet", key=f"scb_dur_{theme}",
+                 note="Y-axeln börjar inte på noll för att visa förändringen; variationen mellan åren är liten.")
+    _meta(("observed",), "SCB BE0101 (tabell AktenskapVaraktighet)", _years(d["år"]),
+          "Hela riket, äktenskap som upplösts genom skilsmässa eller dödsfall", "År")
+    st.caption(
+        "Måttet avser upplösta äktenskap oavsett orsak och är därför betydligt längre än den typiska tiden till skilsmässa. "
+        "Det kan inte jämföras direkt med simuleringens Kaplan-Meier-median, som också påverkas av censurering."
+    )
 
-    if dur is not None:
-        d = dur.copy()
-        d["år"] = pd.to_numeric(d["år"], errors="coerce")
-        col = "Äktenskapets medelvaraktighet i antal år"
-        if col not in d.columns:
-            render_alert_card(
-                "warning",
-                "Felaktig kolumnstruktur",
-                "scb_marriage_duration.csv har oväntad kolumnstruktur.",
-            )
-        else:
-            d[col] = pd.to_numeric(d[col], errors="coerce")
-            d = d.dropna(subset=["år", col]).sort_values("år")
 
-            fig_d = go.Figure()
-            fig_d.add_trace(
-                go.Bar(
-                    x=d["år"].astype(int).astype(str),
-                    y=d[col],
-                    marker_color=get_color("accent", theme),
-                    hovertemplate="År: %{x}<br>Medelvaraktighet: %{y:.1f} år<extra></extra>",
-                )
-            )
-            fig_d.update_layout(
-                **base_layout,
-                xaxis_title="År",
-                yaxis_title="År",
-                height=420,
-                margin=dict(l=50, r=20, t=24, b=50),
-            )
-            render_plotly_chart_box(
-                fig_d,
-                caption="Medelvaraktighet vid skilsmässa enligt SCB — jämför med simulerade medianer.",
-                filename="varaktighet_ar",
-                theme=theme,
-            )
+def render() -> None:
+    theme = current_theme()
+    render_page_header(
+        "Validering · SCB Aggregatdata",
+        SWEDISH_LABELS["nav_scb_overlay"],
+        "Observerad statistik från SCB som simuleringen kalibrerats mot, och en jämförelse av utbildningsfördelningen. "
+        "Statistiken beskriver hela befolkningen på aggregatnivå.",
+        provenance=("observed", "simulated"),
+        meta_chips=("SCB Statistikdatabasen", "Hela riket"),
+    )
+    render_notice(
+        "info",
+        "God överensstämmelse på aggregatnivå visar att simuleringens nivåer är rimliga. Den visar inte att modellen "
+        "förutsäger enskilda relationer korrekt, och skillnader i populationsdefinition gör jämförelserna ungefärliga.",
+        title="Aggregat är inte individvalidering",
+    )
+    try:
+        sim = _load_simulated()
+    except Exception as e:
+        safe_error(SWEDISH_LABELS["scb_error_simulated"], e, context="scb_overlay.load_simulated")
+        render_page_footer([SCB_SOURCE_NOTE])
+        st.stop()
 
-    with st.expander("Hur tolkar jag SCB-jämförelsen?"):
-        st.markdown("""
-**Jämförelse med SCB:s officiella statistik**
+    _section_education(theme, sim)
+    _section_divorce_age(theme)
+    _section_monthly(theme)
+    _section_duration(theme)
 
-Denna sida visar hur väl vår simulerade data stämmer överens med verkliga
-siffror från Statistiska centralbyrån (SCB).
+    render_methodology_panel(
+        "Om datakällorna",
+        """
+**Hämtning.** Tabellerna hämtas från SCB Statistikdatabasen via pxweb-API:t med skriptet
+scripts/scb_api.py och cachas som CSV-filer under data/raw. Sidan läser endast de cachade filerna.
 
-**Utbildningsfördelning:**
-- Visar hur väl simuleringen representerar svenska förhållanden
-- Staplar nära varandra = god kalibrering
-- Skillnader kan indikera över- eller underrepresentation av vissa grupper
+**Tabeller.** Utbildning: UF0506. Månadsstatistik över giftermål och skilsmässor: BE0101, ManadGiftSkilsm.
+Nyskilda efter ålder: BE0101, CivilstandTypPar. Medelvaraktighet: BE0101, AktenskapVaraktighet.
 
-**Skilsmässor per åldersgrupp (heatmap):**
-- Mörkare färg = fler skilsmässor i cellen
-- Visar vilka åldersgrupper som har högst skilsmässotal
-- Trender över tid syns horisontellt
-
-**Giftermål och skilsmässor per månad:**
-- Visar säsongsvariationer (t.ex. fler giftermål på sommaren)
-- Pandemieffekter kan vara synliga 2020-2021
-
-**Äktenskapets medelvaraktighet:**
-- Trend över tid för hur långa äktenskap är vid skilsmässa
-- Ökning innebär att par väntar längre innan skilsmässa
-
-**Datakälla:**
-SCB Statistikdatabasen via pxweb API.
-
-**Exempel:**
-Om simulerade data visar 25% högskoleutbildade men SCB visar 30%,
-innebär det att simuleringen underskattar denna grupp något.
-        """)
-
-    render_footer_note(SWEDISH_LABELS["data_source"], APP_VERSION)
+**Användning i projektet.** Aggregaten används för att sätta basnivåer i simuleringen av romantiska
+relationer. Ingen individdata från SCB används, och arbetsplats- och vänskapsdomänerna har ingen
+motsvarande kalibreringskälla.
+""",
+    )
+    render_page_footer([SCB_SOURCE_NOTE, "Simulerad individdata för jämförelsen av utbildningsnivå"],
+                       period="Se varje diagram", model="Ingen modell; beskrivande statistik", confidence="Ej tillämpligt (totalräknad statistik)")
 
 
 if __name__ == "__main__":
